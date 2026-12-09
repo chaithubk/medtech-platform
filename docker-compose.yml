@@ -46,6 +46,8 @@ services:
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
       MQTT_TOPIC_PREDICTIONS: "medtech/predictions/sepsis"
       MODEL_PATH: "/app/models/sepsis_model.tflite"
+      # Must match vitals-publisher PUBLISH_INTERVAL_S; BUFFER_SIZE x interval = buffer window.
+      VITAL_INTERVAL_S: "10"
       LOGLEVEL: "DEBUG"
       PYTHONUNBUFFERED: "1"
     
@@ -72,6 +74,8 @@ services:
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
       MQTT_TOPIC_PREDICTIONS: "medtech/predictions/sepsis"
       QT_QPA_PLATFORM: "offscreen"
+      # 2.5 x PUBLISH_INTERVAL_S (10 s); the 5 s default flags every reading as stale.
+      DATA_STALE_TIMEOUT_MS: "25000"
       LOGLEVEL: "DEBUG"
     
     depends_on:

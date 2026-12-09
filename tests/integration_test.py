@@ -255,6 +255,12 @@ def test_clinician_ui_flow():
         print("❌ FAILED: clinician-ui reported vital payload parse error")
         return False
 
+    # DATA_STALE_TIMEOUT_MS must exceed the publish interval, otherwise every
+    # reading is flagged stale between updates.
+    if "Vital data is stale" in logs:
+        print("❌ FAILED: clinician-ui flagged vitals as stale under normal publish cadence")
+        return False
+
     if "QQmlApplicationEngine failed to load component" in logs:
         print("❌ FAILED: clinician-ui Qt QML engine failed to load")
         return False
