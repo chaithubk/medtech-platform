@@ -2,7 +2,7 @@ FROM alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d650
 
 # docker-cli-compose — docker compose plugin (pulls in docker-cli as a dependency)
 # python3           — runtime for integration test suite
-RUN apk add --no-cache docker-cli-compose=2.31.0-r5 python3=3.12.13-r0
+RUN apk add --no-cache docker-cli-compose=2.31.0-r5 python3=3.12.16-r0
 
 WORKDIR /platform
 COPY docker-compose.yml .
