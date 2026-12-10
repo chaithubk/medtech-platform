@@ -17,7 +17,7 @@ These files describe the platform/simulation role, the shared telemetry contract
 
 - **medtech-vitals-publisher** (Python) - Generates/publishes vital signs via MQTT
 - **medtech-edge-analytics** (Python) - TensorFlow Lite sepsis detection model
-- **medtech-clinician-ui** (C++/Qt6) - Real-time dashboard for clinicians
+- **medtech-clinician-ui** (Python) - Web dashboard for clinicians, served on http://localhost:8080
 
 ## Quick Start
 
@@ -131,6 +131,7 @@ docker run -d --name medtech-platform \
 | Port | Service |
 |------|---------|
 | `1883` | MQTT broker (vitals-publisher) |
+| `8080` | Clinician dashboard (clinician-ui) |
 
 ### Clone with Submodules
 
@@ -184,7 +185,7 @@ Vitals Publisher (MQTT Broker + Generator)
 Edge Analytics (Sepsis Detection)
     ↓ medtech/predictions/sepsis
     
-Clinician UI (Dashboard)
+Clinician UI (web dashboard, http://localhost:8080)
 ```
 
 ## Testing with MQTT Explorer
