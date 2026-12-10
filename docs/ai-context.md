@@ -21,7 +21,7 @@ This repo is one part of the larger MedTech system. The other repos are:
 - `medtech-device-os` — QEMU / Yocto Linux device OS
 - `medtech-vitals-publisher` — vitals simulation via MQTT
 - `medtech-edge-analytics` — local sepsis prediction
-- `medtech-clinician-ui` — Qt6 bedside dashboard
+- `medtech-clinician-ui` — Python web bedside dashboard (MQTT subscriber, HTTP/SSE on :8080)
 - `medtech-telemetry-cloud` — cloud telemetry ingestion and dashboards
 
 ## Key instruction for AI

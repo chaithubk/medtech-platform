@@ -1,10 +1,12 @@
 """Integration tests for MedTech platform."""
 
 import json
+import os
 import subprocess
 import time
 import sys
 import re
+import urllib.request
 from typing import Optional
 
 
@@ -233,7 +235,7 @@ def test_latency():
 
 
 def test_clinician_ui_flow():
-    """Test clinician-ui receives MQTT and updates Qt UI model."""
+    """Test clinician-ui receives MQTT, updates its model and serves it over HTTP."""
     print("\n🖥️ Test 5: Clinician UI MQTT → UIModel Flow")
     print("-" * 50)
 
@@ -261,11 +263,38 @@ def test_clinician_ui_flow():
         print("❌ FAILED: clinician-ui flagged vitals as stale under normal publish cadence")
         return False
 
-    if "QQmlApplicationEngine failed to load component" in logs:
-        print("❌ FAILED: clinician-ui Qt QML engine failed to load")
+    if "Telemetry Error" in logs or "Hard-failing vitals stream" in logs:
+        print("❌ FAILED: clinician-ui failed closed on a contract violation")
         return False
 
-    print("✅ PASSED: clinician-ui consumed vitals and updated UI model")
+    # The dashboard must serve the same state it logged: Connected, with vitals.
+    url = os.environ.get("CLINICIAN_UI_URL", "http://localhost:8080")
+    state = None
+    end_time = time.time() + 30
+    while time.time() < end_time:
+        try:
+            with urllib.request.urlopen(f"{url}/api/state", timeout=5) as resp:  # nosec B310
+                state = json.loads(resp.read())
+            if state.get("status") == "Connected" and state.get("vitals"):
+                break
+        except Exception as e:  # container may still be starting
+            state = {"error": str(e)}
+        time.sleep(2)
+    if not state or state.get("status") != "Connected" or not state.get("vitals"):
+        print(f"❌ FAILED: clinician-ui /api/state not Connected with vitals: {state}")
+        return False
+
+    try:
+        with urllib.request.urlopen(f"{url}/", timeout=5) as resp:  # nosec B310
+            page = resp.read().decode()
+        if "MedTech Clinician Dashboard" not in page:
+            print("❌ FAILED: clinician-ui dashboard page missing expected title")
+            return False
+    except Exception as e:
+        print(f"❌ FAILED: clinician-ui dashboard page not served: {e}")
+        return False
+
+    print(f"✅ PASSED: clinician-ui consumed vitals and serves them (HR {state['vitals']['hr']})")
     return True
 
 

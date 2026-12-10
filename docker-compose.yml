@@ -64,7 +64,7 @@ services:
   # Service 3: Clinician UI (Dashboard)
   # ============================================================
   clinician-ui:
-    image: ghcr.io/chaithubk/medtech-clinician-ui:v2.2.0  # cd-managed
+    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.0.0  # cd-managed
     container_name: clinician-ui
     hostname: clinician-ui
     
@@ -72,12 +72,17 @@ services:
       MQTT_BROKER: "vitals-publisher"
       MQTT_PORT: "1883"
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
-      MQTT_TOPIC_PREDICTIONS: "medtech/predictions/sepsis"
-      QT_QPA_PLATFORM: "offscreen"
+      # Web dashboard: bind all interfaces inside the container, published on host :8080.
+      UI_HTTP_BIND: "0.0.0.0"
+      UI_HTTP_PORT: "8080"
       # 2.5 x PUBLISH_INTERVAL_S (10 s); the 5 s default flags every reading as stale.
       DATA_STALE_TIMEOUT_MS: "25000"
       LOGLEVEL: "DEBUG"
     
+    ports:
+      - "8080:8080"
+
+    # HEALTHCHECK (GET /healthz) is defined in the image.
     depends_on:
       vitals-publisher:
         condition: service_healthy
