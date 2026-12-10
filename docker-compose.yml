@@ -72,7 +72,6 @@ services:
       MQTT_BROKER: "vitals-publisher"
       MQTT_PORT: "1883"
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
-      MQTT_TOPIC_PREDICTIONS: "medtech/predictions/sepsis"
       # Web dashboard: bind all interfaces inside the container, published on host :8080.
       UI_HTTP_BIND: "0.0.0.0"
       UI_HTTP_PORT: "8080"
