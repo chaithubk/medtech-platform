@@ -115,7 +115,7 @@ runs:
           -t 'medtech/predictions/sepsis' -C 1 -W 60
         echo "✅ Sepsis prediction received on medtech/predictions/sepsis"
 
-    # ── 10. Verify clinician-ui consumed MQTT and updated Qt UI model ─────────
+    # ── 10. Verify clinician-ui consumed MQTT and updated its UI model ────────
     - name: Verify clinician-ui vitals ingestion and UIModel update logs
       shell: bash
       run: |
@@ -134,12 +134,6 @@ runs:
         # Guard against silent parse failures that would prevent model updates.
         if docker logs clinician-ui 2>&1 | grep -q "Failed to parse vital payload"; then
           echo "::error::clinician-ui encountered payload parse failures"
-          exit 1
-        fi
-
-        # Basic Qt startup sanity check in headless mode.
-        if docker logs clinician-ui 2>&1 | grep -q "QQmlApplicationEngine failed to load component"; then
-          echo "::error::Qt QML engine failed to load"
           exit 1
         fi
 

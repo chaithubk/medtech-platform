@@ -6,11 +6,10 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+  # No paths-ignore on pull_request: CI Status is a required check and must
+  # report on every PR, including docs-only ones.
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
   schedule:
     - cron: '0 2 * * *'
 
