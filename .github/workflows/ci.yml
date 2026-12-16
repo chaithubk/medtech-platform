@@ -47,7 +47,6 @@ jobs:
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile
-        continue-on-error: true
 
   # ── Test ─────────────────────────────────────────────────────────────────────
   test:
@@ -90,13 +89,14 @@ jobs:
           fi
 
       - name: Run Trivy vulnerability scan on Dockerfile
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8  # v0.36.0
         with:
           scan-type: config
           scan-ref: .
-          exit-code: '0'       # advisory only — do not fail CI
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          trivyignores: .trivyignore
           format: table
-        continue-on-error: true
 
   # ── Smoke-test ───────────────────────────────────────────────────────────────
   smoke-test:

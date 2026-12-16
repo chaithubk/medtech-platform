@@ -1,0 +1,10 @@
+# Reviewed exceptions for `trivy config` (blocking in .github/workflows/ci.yml).
+# Each entry needs a reason and is re-reviewed when the Dockerfile changes.
+
+# DS002 (no non-root USER): the image is a launcher that drives the host Docker
+# daemon through a bind-mounted /var/run/docker.sock. Socket access is
+# root-equivalent on the host, so a non-root USER adds no isolation and breaks the
+# documented `docker run -v /var/run/docker.sock:...` usage (socket gid differs
+# per host). The image runs no network-facing service.
+AVD-DS-0002
+DS002
