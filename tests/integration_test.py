@@ -9,6 +9,13 @@ import re
 import urllib.request
 from typing import Optional
 
+try:
+    import jsonschema
+except ImportError:  # pragma: no cover - reported by the contract tests
+    jsonschema = None
+
+CONTRACT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "contracts", "predictions")
+
 
 class MQTTTester:
     """Test MQTT communication between services."""
@@ -141,29 +148,46 @@ def test_analytics_flow():
         return False
     
     prediction = json.loads(prediction_data)
-    
-    # Validate prediction structure
-    required_fields = ["risk_score", "risk_level", "confidence"]
-    for field in required_fields:
-        if field not in prediction:
-            print(f"❌ FAILED: Missing field '{field}'")
-            return False
-    
-    # Validate prediction ranges
-    if not (0 <= prediction["risk_score"] <= 100):
-        print(f"❌ FAILED: risk_score out of range: {prediction['risk_score']}")
+    errors = contract_errors(prediction, "predictions.schema.json")
+    if errors:
+        print(f"❌ FAILED: prediction violates contract: {errors}")
         return False
-    
-    if prediction["risk_level"] not in ["LOW", "MODERATE", "HIGH"]:
-        print(f"❌ FAILED: Invalid risk_level: {prediction['risk_level']}")
-        return False
-    
-    if not (0 <= prediction["confidence"] <= 1):
-        print(f"❌ FAILED: confidence out of range: {prediction['confidence']}")
-        return False
-    
+
     print("✅ PASSED: Analytics flow working")
     print(f"   Received: {prediction}")
+    return True
+
+
+def contract_errors(payload: dict, schema_file: str) -> list:
+    """Return contract violations for payload, pinned in contracts/predictions/contract-pin.json."""
+    if jsonschema is None:
+        return ["jsonschema not installed (pip install -r tests/requirements.txt)"]
+    with open(os.path.join(CONTRACT_DIR, schema_file), encoding="utf-8") as fh:
+        schema = json.load(fh)
+    validator = jsonschema.Draft7Validator(schema)
+    return [f"{'/'.join(map(str, e.path)) or '<root>'}: {e.message}" for e in validator.iter_errors(payload)]
+
+
+def test_prediction_status():
+    """Retained model status on medtech/predictions/status must be contract-valid and ok."""
+    print("\n🩺 Test 2b: Prediction Status")
+    print("-" * 50)
+
+    status_data = MQTTTester.subscribe_topic("medtech/predictions/status", timeout_sec=10)
+    if not status_data:
+        print("❌ FAILED: No retained status on medtech/predictions/status")
+        return False
+
+    status = json.loads(status_data)
+    errors = contract_errors(status, "prediction-status.schema.json")
+    if errors:
+        print(f"❌ FAILED: status violates contract: {errors}")
+        return False
+    if status["status"] != "ok":
+        print(f"❌ FAILED: model status is {status['status']}")
+        return False
+
+    print(f"✅ PASSED: Prediction status {status['status']}")
     return True
 
 
@@ -307,6 +331,7 @@ def main():
     tests = [
         test_vitals_flow,
         test_analytics_flow,
+        test_prediction_status,
         test_end_to_end,
         test_latency,
         test_clinician_ui_flow,
