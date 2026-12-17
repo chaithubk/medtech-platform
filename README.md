@@ -1,5 +1,7 @@
 # MedTech Integration Platform
 
+> **Disclaimer.** Personal, independent, educational project built on public standards (IEC 60601-1-8, HL7 FHIR, MQTT, Yocto, PhysioNet 2019, Synthea). It uses synthetic data only, was built on personal time and equipment, is not a clinical device, and is not affiliated with any employer.
+
 Complete integration of three repositories for real-time sepsis detection and clinical dashboard.
 
 ## Program Context
@@ -257,3 +259,7 @@ The platform uses two Docker Compose files for different scenarios:
 > **Note:**
 > - `docker-compose.yml` is always used as the base file.
 > - `docker-compose.build.yml` is only needed for local development. It is not used in CI or production.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
