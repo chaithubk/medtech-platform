@@ -155,7 +155,7 @@ Without this platform, each service team would test only in isolation. The platf
 | NFR-002 | All pinned image tags MUST reference GHCR digest-pinnable releases | Supply chain security |
 | NFR-003 | CD PR MUST be idempotent — no duplicate open PRs for the same version | Operational hygiene |
 | NFR-004 | `docker compose up` MUST be functional with a single command and no manual pre-requisites | Developer experience |
-| NFR-005 | Integration test assertions MUST cover all fields defined in the telemetry contract | IEC 62304 §5.7 (software integration testing) |
+| NFR-005 | Integration test assertions MUST cover all fields defined in the telemetry contract | IEC 62304 §5.6 (software integration and integration testing) |
 
 ---
 
@@ -163,8 +163,8 @@ Without this platform, each service team would test only in isolation. The platf
 
 | Standard | Relevance to This Product |
 |---|---|
-| **IEC 62304:2015 §5.6 / §5.7** | Integration testing is a formal IEC 62304 activity. The platform's integration test suite constitutes the software integration test evidence. Automated CI execution makes this evidence reproducible and traceable. |
-| **ISO 14971:2019 §10** | Integration test results are verification records for risk controls (e.g., "end-to-end latency < 500 ms" verifies the risk control for delayed alarm delivery). |
+| **IEC 62304:2015 §5.6** | Integration testing is a formal IEC 62304 activity. The platform's integration test suite constitutes the software integration test evidence. Automated CI execution makes this evidence reproducible and traceable. |
+| **ISO 14971:2019 (verification of risk control measures)** | Integration test results are verification records for risk controls (e.g., "end-to-end latency < 500 ms" verifies the risk control for delayed alarm delivery). |
 | **IEC 60601-1-8:2006+AMD1:2012** | The 500 ms end-to-end latency target is directly derived from alarm system response time requirements. Integration tests enforce this as a gated CI requirement. |
 | **HL7 FHIR** | Validated MQTT payload field alignment (via contract parity check) ensures that downstream FHIR mapping in the cloud backend is not broken by field renames or type changes. |
 
