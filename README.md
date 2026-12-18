@@ -53,7 +53,19 @@ Stop with `docker compose down`.
 | MQTT Explorer, updating submodules, repo layout, Compose files | [docs/development.md](docs/development.md) |
 | Troubleshooting and releasing | [docs/troubleshooting.md](docs/troubleshooting.md), [docs/releasing.md](docs/releasing.md) |
 | Program, project and AI context | [docs/program-context.md](docs/program-context.md), [docs/project-context.md](docs/project-context.md), [docs/ai-context.md](docs/ai-context.md) |
-| Prior art and inspiration | [docs/prior-art.md](docs/prior-art.md) |
+
+## Prior art and inspiration
+
+This is an educational platform built on published practice, with illustrative thresholds and no claim of clinical validity. Main influences:
+
+- Versioned JSON Schemas with breaking-change checks, and exact-checksum copies of shared contracts.
+- Required status checks and a single aggregate CI gate before merging.
+- A top-level repo that locks every component version, as in AGL, Zephyr west and kas.
+- Yocto custom distro, SPDX SBOM from the build, and device stacks like Eclipse Leda and Mender.
+- Locked-down systemd services, watchdogs, and one-writer-per-topic MQTT permissions in Mosquitto.
+- Clinical definitions and data: Sepsis-3, PhysioNet/CinC 2019, FHIR vital signs, Synthea.
+
+Full list with links: [docs/prior-art.md](docs/prior-art.md).
 
 ## License
 
