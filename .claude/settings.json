@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker compose -f docker-compose.yml config --quiet)",
+      "Bash(python3 -m py_compile:*)"
+    ]
+  }
+}
