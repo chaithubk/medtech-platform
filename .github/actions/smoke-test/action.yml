@@ -120,19 +120,31 @@ runs:
       shell: bash
       run: |
         echo "Waiting for clinician-ui logs that confirm MQTT -> parser -> UIModel flow..."
-        timeout 60 sh -c \
-          'until docker logs clinician-ui 2>&1 | grep -q "UIModel: vitals applied to data model"; do sleep 2; done'
-        timeout 60 sh -c \
-          'until docker logs clinician-ui 2>&1 | grep -q "UI model updated"; do sleep 2; done'
+        # Grep a captured copy, not a live pipe: under `set -o pipefail`, `grep -q`
+        # exits on first match, docker logs gets SIGPIPE and the pipeline reports
+        # failure even though the line was found (flaky once logs grow).
+        wait_for_log() {
+          local pattern="$1" logs
+          for _ in $(seq 1 30); do
+            logs=$(docker logs clinician-ui 2>&1 || true)
+            if grep -q -- "$pattern" <<<"$logs"; then return 0; fi
+            sleep 2
+          done
+          return 1
+        }
+        wait_for_log "UIModel: vitals applied to data model" || { echo "::error::UIModel vitals log not seen"; exit 1; }
+        wait_for_log "UI model updated" || { echo "::error::UI model updated log not seen"; exit 1; }
+
+        logs=$(docker logs clinician-ui 2>&1 || true)
 
         # Ensure the expected topic is being consumed end-to-end.
-        if ! docker logs clinician-ui 2>&1 | grep -q "Payload received on 'medtech/vitals/latest'"; then
+        if ! grep -q "Payload received on 'medtech/vitals/latest'" <<<"$logs"; then
           echo "::error::clinician-ui did not log payload ingestion from medtech/vitals/latest"
           exit 1
         fi
 
         # Guard against silent parse failures that would prevent model updates.
-        if docker logs clinician-ui 2>&1 | grep -q "Failed to parse vital payload"; then
+        if grep -q "Failed to parse vital payload" <<<"$logs"; then
           echo "::error::clinician-ui encountered payload parse failures"
           exit 1
         fi
