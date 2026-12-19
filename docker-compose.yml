@@ -5,7 +5,7 @@ services:
   # For local builds use: docker compose -f docker-compose.yml -f docker-compose.build.yml up
   # ============================================================
   vitals-publisher:
-    image: ghcr.io/chaithubk/medtech-vitals-publisher:v2.2.6  # cd-managed
+    image: ghcr.io/chaithubk/medtech-vitals-publisher:v2.3.0  # cd-managed
     container_name: vitals-publisher
     hostname: vitals-publisher
     
@@ -36,7 +36,7 @@ services:
   # Service 2: Edge Analytics (Sepsis Detection)
   # ============================================================
   edge-analytics:
-    image: ghcr.io/chaithubk/medtech-edge-analytics:v2.4.2  # cd-managed
+    image: ghcr.io/chaithubk/medtech-edge-analytics:v2.5.0  # cd-managed
     container_name: edge-analytics
     hostname: edge-analytics
     
@@ -64,7 +64,7 @@ services:
   # Service 3: Clinician UI (Dashboard)
   # ============================================================
   clinician-ui:
-    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.1.1  # cd-managed
+    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.2.0  # cd-managed
     container_name: clinician-ui
     hostname: clinician-ui
     
