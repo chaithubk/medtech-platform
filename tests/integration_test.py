@@ -322,6 +322,36 @@ def test_clinician_ui_flow():
     return True
 
 
+def test_contract_alignment():
+    """Publisher, edge-analytics and clinician-ui must agree on the vitals contract.
+
+    Service CI is isolated from other repos, so a contract-version mismatch between
+    real images is caught here: the published payload carries a SemVer version and no
+    consumer may report rejecting it.
+    """
+    print("\n🤝 Test: Vitals contract alignment across services")
+    print("-" * 50)
+
+    vital_data = MQTTTester.subscribe_topic("medtech/vitals/latest", timeout_sec=10)
+    version = json.loads(vital_data).get("version") if vital_data else None
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        print(f"❌ FAILED: published vitals lack a SemVer 'version': {version!r}")
+        return False
+
+    rejections = {
+        "edge-analytics": r"Vitals contract version incompatible|Schema version mismatch",
+        "clinician-ui": r"Failed to parse vital payload|Telemetry Error|Hard-failing vitals stream",
+    }
+    for container, pattern in rejections.items():
+        match = re.search(pattern, ContainerLogTester.get_logs(container))
+        if match:
+            print(f"❌ FAILED: {container} rejected vitals v{version}: {match.group(0)}")
+            return False
+
+    print(f"✅ PASSED: all services accept vitals contract v{version}")
+    return True
+
+
 def main():
     """Run all integration tests."""
     print("=" * 50)
@@ -335,6 +365,7 @@ def main():
         test_end_to_end,
         test_latency,
         test_clinician_ui_flow,
+        test_contract_alignment,
     ]
     
     results = []
