@@ -25,18 +25,18 @@ The CD sync workflow (Step 1 below) handles the transition from `:latest` to a p
 What it does:
 - Queries the GitHub Releases API for each service repo.
 - Compares the latest published release tag against what is currently pinned in `docker-compose.yml`.
-- For every service that is out of date it opens one PR of the form:
+- Opens **one** PR that bumps every out-of-date service together, so the whole stack is smoke-tested at the new versions:
 
   ```
-  chore(cd): bump medtech-<service> → v1.2.3
+  chore(cd): bump images — vitals-publisher v3.0.0, edge-analytics v3.0.0
   ```
 
-  The PR updates the single image line in `docker-compose.yml` and triggers the CI smoke-test suite automatically.
+  The PR updates the image lines in `docker-compose.yml` and triggers the CI smoke-test suite automatically.
+- If a new release's image is not in GHCR yet, no PR is opened; the next run retries, so the stack is never half-bumped.
 
-4. Review and **merge each bump PR** once CI is green.
-   > There will be one PR per service that has a new release — typically up to three.
+4. Review and **merge the bump PR** once CI is green.
 
-After all bump PRs are merged `docker-compose.yml` will look like:
+After the bump PR is merged `docker-compose.yml` will look like:
 
 ```yaml
 image: ghcr.io/chaithubk/medtech-vitals-publisher:v1.2.3  # cd-managed
@@ -111,7 +111,7 @@ This ensures every platform release has a traceable, immutable Bill of Materials
 If only one service needs a hotfix:
 
 1. Publish a patch release in that service's own repo.
-2. Run the CD Sync workflow — it opens a single bump PR for the affected service.
+2. Run the CD Sync workflow — it opens a single bump PR containing the affected service.
 3. Merge the bump PR.
 4. Trigger the Release workflow with `bump_type=patch`.
 

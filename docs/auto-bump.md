@@ -10,10 +10,9 @@ flowchart TD
     D --> E[Vendor PR merged]
     E --> F[Consumer Release workflow publishes a GitHub Release and GHCR image]
     F --> G[cd-sync-images detects the new release]
-    G --> H[cd/bump PR for one service]
+    G --> H[One cd/bump PR for all services with new releases]
     H --> I[CI Status and smoke test]
     I --> J[Bump PR merged]
-    J --> G
     J --> K[Submodule bump PR once all images are current]
 ```
 
@@ -23,7 +22,7 @@ flowchart TD
 2. **Vendor PR.** In each consumer, `vendor-telemetry-contract.yml` fetches the contract files at that tag's commit, updates the pin (`contract-pin.json`) and opens `chore/vendor-telemetry-contract-<tag>`. `contract-drift-check.yml` runs the same workflow weekly and on demand when the pin is behind the latest tag, in case a dispatch is missed.
 3. **CI.** The bot PR runs the repo's normal checks, including the required `CI Status`.
 4. **Image release.** After the vendor PR merges, a consumer's Release workflow publishes a GitHub Release and a GHCR image. Cloud vendors test fixtures only and is not part of the Compose stack.
-5. **Platform bump.** `cd-sync-images.yml` here runs daily, on demand, and when a `cd/bump-*` PR merges. It compares each service's latest release with the tag in `docker-compose.yml` and opens one `cd/bump-<service>` PR at a time in the order vitals-publisher, edge-analytics, clinician-ui. When all three images are current it opens a submodule pointer PR. Details: [releasing.md](releasing.md).
+5. **Platform bump.** `cd-sync-images.yml` here runs daily, on demand, and when a `cd/bump-*` PR merges. It compares each service's latest release with the tag in `docker-compose.yml` and opens a single `cd/bump-images-<date>` PR that bumps every service with a newer release, so a breaking contract change is tested across the whole stack in one PR. If a new release's image is not in GHCR yet it opens nothing and retries on the next run. Only one image bump PR is open at a time. When all three images are current it opens a submodule pointer PR. Services must each have released the new contract before the PR can be complete; the vendor PRs in step 2 are what trigger those releases. Details: [releasing.md](releasing.md).
 
 ## Token
 
