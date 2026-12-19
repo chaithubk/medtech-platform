@@ -2,7 +2,7 @@ name: CD — Sync GHCR Images
 
 # Queries the GitHub Releases API for each service repo, detects version
 # drift against what is pinned in docker-compose.yml, and opens at most
-# one bump PR per run in a stable order.
+# one bump PR per run that bumps every service with a newer release together.
 #
 # By default the workflow uses GITHUB_TOKEN.  If the repository setting
 # "Allow GitHub Actions to create and approve pull requests" is disabled,
@@ -14,7 +14,7 @@ name: CD — Sync GHCR Images
 #   1. workflow_dispatch — run manually at any time
 #   2. schedule          — daily safety-net to catch any missed releases
 #   3. pull_request      — fires when a cd/bump-* PR is merged into main;
-#                          opens the next queued bump PR (if any), and when
+#                          opens the next bump PR (if any), and when
 #                          all three service images are current opens the
 #                          submodule pointer PR automatically
 
@@ -41,7 +41,7 @@ permissions:
 
 jobs:
   sync:
-    name: Detect drift & open next bump PR
+    name: Detect drift & open grouped bump PR
     runs-on: ubuntu-latest
     if: >
       github.event_name != 'pull_request' ||
@@ -67,7 +67,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Detect new releases and open next queued bump PR
+      - name: Detect new releases and open one grouped bump PR
         env:
           # Prefer CD_PAT for PR creation; fall back to GITHUB_TOKEN.
           # If neither can open PRs, a clear error is printed below.
@@ -77,15 +77,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Queue order: vitals first (contract source of truth), then the
-          # downstream consumers. This avoids opening all three PRs at once
-          # and reduces cross-repo integration flakiness.
+          # All services are checked together and every pending bump goes into ONE PR,
+          # so a breaking contract change (e.g. publisher and edge both moving to a new
+          # major) is tested as a whole stack instead of one service at a time.
           SERVICES=(vitals-publisher edge-analytics clinician-ui)
 
           echo "## CD Sync Report — $(date -u +%F)" >> "$GITHUB_STEP_SUMMARY"
 
-          # Serialize the queue globally: if any image bump PR is already open,
-          # do not open another one in this run.
+          # One open image bump PR at a time.
           OPEN_BUMPS=$(gh pr list \
             --state open \
             --json number,title,url,headRefName \
@@ -101,7 +100,8 @@ jobs:
             exit 0
           fi
 
-          OPENED_ONE=false
+          BUMPS=()        # "service|pinned|latest"
+          WAITING=false   # a new release exists but its image is not in GHCR yet
 
           for SERVICE in "${SERVICES[@]}"; do
             REPO="medtech-${SERVICE}"
@@ -128,131 +128,104 @@ jobs:
 
             if [[ "$PINNED" == "$LATEST" ]]; then
               echo "| Status | ✅ up to date |" >> "$GITHUB_STEP_SUMMARY"
-              echo "${SERVICE}: already at ${LATEST} — nothing to do."
               continue
             fi
 
-            # Verify the image is actually available in GHCR before opening a PR
-            IMAGE="ghcr.io/${OWNER}/medtech-${SERVICE}:${LATEST}"
-            if ! docker pull "${IMAGE}" --quiet 2>/dev/null; then
-              echo "::warning::${IMAGE} not yet available in GHCR — skipping."
+            # Verify the image is actually available in GHCR before bumping
+            if ! docker pull "ghcr.io/${OWNER}/medtech-${SERVICE}:${LATEST}" --quiet 2>/dev/null; then
+              echo "::warning::ghcr.io/${OWNER}/medtech-${SERVICE}:${LATEST} not yet available in GHCR."
               echo "| Status | ⚠️ image not in GHCR yet |" >> "$GITHUB_STEP_SUMMARY"
+              WAITING=true
               continue
             fi
 
             echo "| Status | 🔄 bump available |" >> "$GITHUB_STEP_SUMMARY"
+            BUMPS+=("${SERVICE}|${PINNED:-none}|${LATEST}")
+          done
 
-            if [[ "$DRY_RUN" == "true" ]]; then
-              echo "${SERVICE}: would bump \`${PINNED:-none}\` → \`${LATEST}\` (dry run)"
-              continue
-            fi
+          if [[ ${#BUMPS[@]} -eq 0 ]]; then
+            echo "| Queue | ✅ no pending image bumps |" >> "$GITHUB_STEP_SUMMARY"
+            echo "No image bump needed in this run."
+            exit 0
+          fi
 
-            BRANCH="cd/bump-${SERVICE}-${LATEST}"
+          # Do not open a partial PR while another service's new image is still
+          # publishing: a half-bumped stack is exactly what fails the smoke test.
+          if [[ "$WAITING" == "true" ]]; then
+            echo "| Queue | ⏳ waiting for remaining images to reach GHCR |" >> "$GITHUB_STEP_SUMMARY"
+            echo "A new release's image is not in GHCR yet; will retry on the next run."
+            exit 0
+          fi
 
-            # Idempotent: skip if a PR is already open for this branch
-            EXISTING=$(gh pr list --head "${BRANCH}" --json number \
-              --jq '.[0].number // empty')
-            if [[ -n "$EXISTING" ]]; then
-              PR_URL=$(gh pr view "${EXISTING}" --json url --jq '.url')
-              echo "${SERVICE}: PR #${EXISTING} already open — ${PR_URL}"
-              echo "| PR | ${PR_URL} (already open) |" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            printf 'would bump %s (dry run)\n' "${BUMPS[@]}"
+            exit 0
+          fi
 
-            # Create (or reset) the bump branch from the current main.
-            # If the branch was pushed in a previous failed run but no PR was
-            # opened, the push would be rejected as non-fast-forward.  Deleting
-            # the remote branch first makes the operation fully idempotent.
-            git push origin --delete "${BRANCH}" 2>/dev/null || true
+          BRANCH="cd/bump-images-$(date -u +%Y%m%d)"
 
-            git checkout main
-            git checkout -b "${BRANCH}"
+          # Idempotent: a branch left by a failed run without a PR is reset.
+          git push origin --delete "${BRANCH}" 2>/dev/null || true
+          git checkout -b "${BRANCH}"
 
+          ROWS=""
+          TITLE_PARTS=()
+          for ENTRY in "${BUMPS[@]}"; do
+            IFS='|' read -r SERVICE PINNED LATEST <<< "$ENTRY"
             sed -i \
               "s|ghcr\.io/${OWNER}/medtech-${SERVICE}:[^[:space:]#]*|ghcr.io/${OWNER}/medtech-${SERVICE}:${LATEST}|g" \
               docker-compose.yml
-
-            git config user.name  "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add docker-compose.yml
-            git commit -m "chore(cd): bump medtech-${SERVICE} → ${LATEST}"
-            git push origin "${BRANCH}"
-
-            # Diagnose which token is in use before attempting PR creation.
-            if [[ -n "${{ secrets.CD_PAT }}" ]]; then
-              echo "${SERVICE}: using CD_PAT for PR creation"
-            else
-              echo "${SERVICE}: CD_PAT secret not set — falling back to GITHUB_TOKEN"
-              echo "::warning::CD_PAT is not configured. If PR creation fails, either add the secret or enable 'Allow GitHub Actions to create and approve pull requests' in Settings → Actions → General."
-            fi
-
-            NEXT_STAGE="Submodule pointer bump"
-            case "$SERVICE" in
-              vitals-publisher) NEXT_STAGE="edge-analytics image bump" ;;
-              edge-analytics)   NEXT_STAGE="clinician-ui image bump" ;;
-              clinician-ui)     NEXT_STAGE="Submodule pointer bump" ;;
-            esac
-
-            PR_STDERR=$(mktemp)
-            PR_BODY_FILE=$(mktemp)
-            printf '%s\n' \
-              "## Automated version bump" \
-              "" \
-              "| Field        | Value |" \
-              "|--------------|-------|" \
-              "| Service      | \`medtech-${SERVICE}\` |" \
-              "| Previous     | \`${PINNED:-none}\` |" \
-              "| New version  | \`${LATEST}\` |" \
-              "| Image        | \`${IMAGE}\` |" \
-              "" \
-              "### What this PR does" \
-              "Pins \`docker-compose.yml\` to the latest GHCR image for this service." \
-              "The **Integration Tests** workflow runs automatically on this PR." \
-              "" \
-              "### Queue status" \
-              "| Stage | Value |" \
-              "|-------|-------|" \
-              "| Queue order | \`vitals-publisher → edge-analytics → clinician-ui → submodules\` |" \
-              "| Current stage | \`${SERVICE} image bump\` |" \
-              "| Next stage after merge | \`${NEXT_STAGE}\` |" \
-              "" \
-              "### Merge checklist" \
-              "- [ ] Integration tests are green" \
-              "- [ ] No regressions in service logs" \
-              "- [ ] Version bump is intentional (not a pre-release)" \
-              "" \
-              "> Opened automatically by the CD sync pipeline." \
-              > "$PR_BODY_FILE"
-
-            PR_URL=$(gh pr create \
-              --base main \
-              --head "${BRANCH}" \
-              --title "chore(cd): bump medtech-${SERVICE} → ${LATEST}" \
-              --body-file "${PR_BODY_FILE}" 2>"$PR_STDERR") || {
-              echo "::error::PR creation failed for medtech-${SERVICE}. GitHub said:"
-              echo "::error::$(cat "$PR_STDERR")"
-              echo "::error::Fix option A — repo setting: Settings → Actions → General → enable 'Allow GitHub Actions to create and approve pull requests'."
-              echo "::error::Fix option B — PAT: create a fine-grained PAT with contents:write + pull-requests:write scopes and store it as the secret CD_PAT."
-              rm -f "$PR_STDERR" "$PR_BODY_FILE"
-              exit 1
-            }
-            rm -f "$PR_STDERR" "$PR_BODY_FILE"
-
-            echo "| PR | ${PR_URL} |" >> "$GITHUB_STEP_SUMMARY"
-            echo "${SERVICE}: opened ${PR_URL}"
-            OPENED_ONE=true
-
-            # Return to main before processing the next service
-            git checkout main
-
-            # Queue behavior: exactly one bump PR per run.
-            break
+            ROWS+="| \`medtech-${SERVICE}\` | \`${PINNED}\` | \`${LATEST}\` |"$'\n'
+            TITLE_PARTS+=("${SERVICE} ${LATEST}")
           done
 
-          if [[ "$OPENED_ONE" == "false" ]]; then
-            echo "| Queue | ✅ no pending image bumps |" >> "$GITHUB_STEP_SUMMARY"
-            echo "No queued image bump PR opened in this run."
+          TITLE="chore(cd): bump images — $(IFS=,; echo "${TITLE_PARTS[*]}" | sed 's/,/, /g')"
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docker-compose.yml
+          git commit -m "${TITLE}"
+          git push origin "${BRANCH}"
+
+          if [[ -z "${{ secrets.CD_PAT }}" ]]; then
+            echo "::warning::CD_PAT is not configured. If PR creation fails, either add the secret or enable 'Allow GitHub Actions to create and approve pull requests' in Settings → Actions → General."
           fi
+
+          PR_BODY_FILE=$(mktemp)
+          PR_STDERR=$(mktemp)
+          printf '%s\n' \
+            "## Automated image bump" \
+            "" \
+            "| Service | Previous | New |" \
+            "|---------|----------|-----|" \
+            "${ROWS}" \
+            "Services with new releases are bumped together so a contract change is tested across the whole stack." \
+            "The **Integration Tests** workflow runs on this PR." \
+            "" \
+            "### Merge checklist" \
+            "- [ ] Integration tests are green" \
+            "- [ ] No regressions in service logs" \
+            "- [ ] Version bumps are intentional (not pre-releases)" \
+            "" \
+            "> Opened automatically by the CD sync pipeline." \
+            > "$PR_BODY_FILE"
+
+          PR_URL=$(gh pr create \
+            --base main \
+            --head "${BRANCH}" \
+            --title "${TITLE}" \
+            --body-file "${PR_BODY_FILE}" 2>"$PR_STDERR") || {
+            echo "::error::PR creation failed. GitHub said:"
+            echo "::error::$(cat "$PR_STDERR")"
+            echo "::error::Fix option A — repo setting: Settings → Actions → General → enable 'Allow GitHub Actions to create and approve pull requests'."
+            echo "::error::Fix option B — PAT: create a fine-grained PAT with contents:write + pull-requests:write scopes and store it as the secret CD_PAT."
+            rm -f "$PR_STDERR" "$PR_BODY_FILE"
+            exit 1
+          }
+          rm -f "$PR_STDERR" "$PR_BODY_FILE"
+
+          echo "| PR | ${PR_URL} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "Opened ${PR_URL}"
 
   bump-submodules:
     name: Bump submodule pointers to latest main
@@ -387,9 +360,8 @@ jobs:
             "### Queue status" \
             "| Stage | Value |" \
             "|-------|-------|" \
-            "| Queue order | \`vitals-publisher → edge-analytics → clinician-ui → submodules\` |" \
             "| Current stage | \`submodule pointer bump\` |" \
-            "| Queue state | ✅ image bump queue complete |" \
+            "| Queue state | ✅ image bumps complete |" \
             "" \
             "### Submodule changes" \
             "| Submodule | New HEAD (short SHA) |" \
@@ -400,7 +372,7 @@ jobs:
             "- [ ] Submodule changes are intentional" \
             "- [ ] CI is green" \
             "" \
-            "> Opened automatically after all three compose image bump PRs were merged." \
+            "> Opened automatically after the image bump PR was merged." \
             > "$PR_BODY_FILE"
 
           PR_URL=$(gh pr create \
