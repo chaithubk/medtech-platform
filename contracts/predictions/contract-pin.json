@@ -1,7 +1,7 @@
 {
   "contract_repo": "chaithubk/medtech-telemetry-contract",
-  "tag": "v2.2.2",
-  "commit_sha": "eee3b83a42b87890d3239c7742ceef69ad6ee38f",
+  "tag": "v3.0.1",
+  "commit_sha": "4517f2be478d166bf314d0f5555289ca8cc9b065",
   "schemas": {
     "medtech/predictions/sepsis": "schemas/predictions/predictions.schema.json",
     "medtech/predictions/status": "schemas/predictions/prediction-status.schema.json"
