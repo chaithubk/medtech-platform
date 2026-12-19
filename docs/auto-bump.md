@@ -33,3 +33,13 @@ A PR opened with the default `GITHUB_TOKEN` does not start `pull_request` workfl
 | medtech-telemetry-contract, publisher, edge, UI, cloud and this repo | `CD_PAT` |
 
 Each workflow falls back to `GITHUB_TOKEN` if the secret is unset, so it still runs but the opened PR gets no CI.
+
+## Contract label check (ADR 0003)
+
+`scripts/check_contract_labels.py` (CI job `Contract labels`, part of `CI Status`) pulls the
+`# cd-managed` images in `docker-compose.yml` and compares their
+`org.medtech.contract.version` labels. Different contract MAJORs fail the check. A missing
+label (image released before the label existed) only warns; run with `--strict` once every
+service has released with the label. A contract MAJOR change is a service MAJOR bump, so the
+grouped bump PR must move all services together. This job is separate from
+`cd-sync-images.yml`.
