@@ -137,12 +137,38 @@ jobs:
         with:
           image: medtech-platform:ci
 
+  # ── Contract labels (ADR 0003) ──────────────────────────────────────────────
+  # The grouped cd-managed images must agree on contract MAJOR. Images released
+  # before the org.medtech.contract.version label existed only warn.
+  contract-labels:
+    name: Contract labels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Unit tests
+        run: pip install pytest && pytest tests/test_contract_labels.py -q
+
+      - name: Compare image contract labels
+        run: python3 scripts/check_contract_labels.py
+
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, smoke-test]
+    needs: [lint, test, security, smoke-test, contract-labels]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
