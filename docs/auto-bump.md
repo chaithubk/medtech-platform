@@ -1,0 +1,36 @@
+# Automatic contract and image bumps
+
+A contract release is propagated to the services by workflows that open pull requests. This page describes what each step does and which token it uses.
+
+```mermaid
+flowchart TD
+    A[Contract release tagged vX.Y.Z] --> B[notify-consumers-on-release dispatches contract-release-published]
+    B --> C[Consumer vendor workflow opens a vendor PR]
+    C --> D[CI Status runs on the PR]
+    D --> E[Vendor PR merged]
+    E --> F[Consumer Release workflow publishes a GitHub Release and GHCR image]
+    F --> G[cd-sync-images detects the new release]
+    G --> H[cd/bump PR for one service]
+    H --> I[CI Status and smoke test]
+    I --> J[Bump PR merged]
+    J --> G
+    J --> K[Submodule bump PR once all images are current]
+```
+
+## Steps
+
+1. **Release and dispatch.** The contract repo's Release workflow creates the tag and GitHub Release, then `notify-consumers-on-release.yml` sends a `contract-release-published` dispatch (authenticated with `CD_PAT`) carrying the tag to vitals-publisher, edge-analytics, clinician-ui and telemetry-cloud.
+2. **Vendor PR.** In each consumer, `vendor-telemetry-contract.yml` fetches the contract files at that tag's commit, updates the pin (`contract-pin.json`) and opens `chore/vendor-telemetry-contract-<tag>`. `contract-drift-check.yml` runs the same workflow weekly and on demand when the pin is behind the latest tag, in case a dispatch is missed.
+3. **CI.** The bot PR runs the repo's normal checks, including the required `CI Status`.
+4. **Image release.** After the vendor PR merges, a consumer's Release workflow publishes a GitHub Release and a GHCR image. Cloud vendors test fixtures only and is not part of the Compose stack.
+5. **Platform bump.** `cd-sync-images.yml` here runs daily, on demand, and when a `cd/bump-*` PR merges. It compares each service's latest release with the tag in `docker-compose.yml` and opens one `cd/bump-<service>` PR at a time in the order vitals-publisher, edge-analytics, clinician-ui. When all three images are current it opens a submodule pointer PR. Details: [releasing.md](releasing.md).
+
+## Token
+
+A PR opened with the default `GITHUB_TOKEN` does not start `pull_request` workflows, so `CI Status` would never run on it. The bots therefore use one personal access token with contents and pull-requests write, stored under the same name everywhere:
+
+| Where | Secret name |
+|---|---|
+| medtech-telemetry-contract, publisher, edge, UI, cloud and this repo | `CD_PAT` |
+
+Each workflow falls back to `GITHUB_TOKEN` if the secret is unset, so it still runs but the opened PR gets no CI.
