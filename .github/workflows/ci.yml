@@ -163,12 +163,32 @@ jobs:
       - name: Compare image contract labels
         run: python3 scripts/check_contract_labels.py
 
+  # ── Contract pins ───────────────────────────────────────────────────────────
+  # The contract is one versioned unit: the platform pin and every submodule pin
+  # (vitals and predictions) must name the same tag.
+  contract-pins:
+    name: Contract pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Unit tests
+        run: pip install pytest && pytest tests/test_contract_pins.py -q
+
+      - name: Compare contract pins across repo and submodules
+        run: python3 scripts/check_contract_pins.py
+
   # Aggregate gate: the single required check for branch rulesets. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, smoke-test, contract-labels]
+    needs: [lint, test, security, smoke-test, contract-labels, contract-pins]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
