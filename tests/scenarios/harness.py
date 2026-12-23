@@ -1,0 +1,153 @@
+"""Stack control and MQTT/HTTP access for the fault scenarios."""
+
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import paho.mqtt.client as mqtt
+
+COMPOSE_FILE = Path(__file__).with_name("docker-compose.yml")
+PIN = Path(__file__).parents[2] / "contracts" / "predictions" / "contract-pin.json"
+MQTT_PORT = int(os.environ.get("SCENARIO_MQTT_PORT", 21883))
+UI = f"http://127.0.0.1:{os.environ.get('SCENARIO_UI_PORT', 28080)}"
+CLOUD_PORT = os.environ.get("SCENARIO_CLOUD_PORT", 28000)
+CLOUD = f"http://127.0.0.1:{CLOUD_PORT}"
+CLOUD_PREV = f"http://127.0.0.1:{os.environ.get('SCENARIO_CLOUD_PREV_PORT', 28001)}"
+
+VITALS = "medtech/vitals/latest"
+PREDICTIONS = "medtech/predictions/sepsis"
+STATUS = "medtech/predictions/status"
+
+HEALTHY = {
+    "hr": 78.0, "bp_sys": 121.0, "bp_dia": 79.0, "o2_sat": 98.0, "temperature": 36.9,
+    "respiratory_rate": 15.0, "wbc": 7.2, "lactate": 0.9, "creatinine": 0.9,
+    "altered_mentation": False, "sirs_score": 0, "qsofa_score": 0, "sepsis_stage": "none",
+    "scenario": "healthy", "scenario_stage": "healthy", "quality": "good",
+}  # fmt: skip
+SHOCK = {
+    "hr": 138.0, "bp_sys": 82.0, "bp_dia": 44.0, "o2_sat": 84.0, "temperature": 39.8,
+    "respiratory_rate": 32.0, "wbc": 18.0, "lactate": 5.1, "creatinine": 3.4,
+    "altered_mentation": True, "sirs_score": 4, "qsofa_score": 3, "sepsis_stage": "septic_shock",
+    "scenario": "critical", "scenario_stage": "septic_shock", "quality": "good",
+}  # fmt: skip
+
+
+def compose(*args, check=True):
+    result = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), *args], capture_output=True, text=True
+    )
+    if check and result.returncode:
+        raise RuntimeError(f"docker compose {' '.join(args)}: {result.stderr}")
+    return result.stdout
+
+
+def psql(sql, database="telemetry"):
+    # Over TCP: the socket also answers while the image is still running init.sql.
+    return compose(
+        "exec", "-T", "postgres", "psql", "-h", "127.0.0.1", "-U", "medtech", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atc", sql
+    ).strip()
+
+
+def start_postgres():
+    compose("up", "-d", "postgres")
+    wait_for("Postgres", lambda: psql("SELECT 1"), 60)
+
+
+def get(url):
+    with urllib.request.urlopen(url, timeout=5) as resp:
+        return json.loads(resp.read())
+
+
+def ui_state():
+    return get(f"{UI}/api/state")
+
+
+def wait_for(what, probe, timeout=30.0):
+    """Poll ``probe`` until it returns something truthy; fail with its last result."""
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            last = probe()
+            if last:
+                return last
+        except (OSError, ValueError, RuntimeError) as exc:
+            last = exc
+        time.sleep(0.25)
+    raise AssertionError(f"timed out after {timeout:.0f} s waiting for {what}; last: {last!r}")
+
+
+class Bus:
+    """The single vitals writer, and a record of what edge publishes."""
+
+    def __init__(self):
+        self.version = json.loads(PIN.read_text(encoding="utf-8"))["tag"].lstrip("v")
+        self.predictions = []
+        self.status = None
+        self.connected = threading.Event()
+        self._last_ts = 0
+        self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        self._client.on_connect = self._on_connect
+        self._client.on_disconnect = lambda *_: self.connected.clear()
+        self._client.on_message = self._on_message
+        self._client.reconnect_delay_set(1, 2)
+        self._client.connect_async("127.0.0.1", MQTT_PORT)
+        self._client.loop_start()
+
+    def _on_connect(self, client, *_):
+        client.subscribe([(PREDICTIONS, 1), (STATUS, 1)])
+        self.connected.set()
+
+    def _on_message(self, _client, _userdata, msg):
+        payload = json.loads(msg.payload)
+        if msg.topic == STATUS:
+            self.status = payload["status"]
+        else:
+            self.predictions.append(payload)
+
+    def close(self):
+        self._client.disconnect()
+        self._client.loop_stop()
+
+    def vital(self, patient, base=HEALTHY, **overrides):
+        """A contract-valid sample, one second after the previous one unless given a timestamp."""
+        self._last_ts = max(int(time.time() * 1000), self._last_ts + 1000)
+        return {
+            "version": self.version,
+            "timestamp": self._last_ts,
+            "patient_id": patient,
+            "sepsis_onset_ts": None,
+            "source": "simulator",
+            **base,
+            **overrides,
+        }
+
+    def send_raw(self, payload):
+        info = self._client.publish(VITALS, payload, qos=1)
+        info.wait_for_publish(5)
+        assert info.is_published(), "broker did not acknowledge the sample"
+
+    def send(self, patient, base=HEALTHY, **overrides):
+        vital = self.vital(patient, base, **overrides)
+        self.send_raw(json.dumps(vital))
+        return vital
+
+    def prediction_for(self, vital, timeout=15.0):
+        def find():
+            return next(
+                (
+                    p
+                    for p in self.predictions
+                    if (p["patient_id"], p["vitals_timestamp"]) == (vital["patient_id"], vital["timestamp"])
+                ),
+                None,
+            )
+
+        return wait_for(f"a prediction for {vital['patient_id']} at {vital['timestamp']}", find, timeout)
+
+    def score(self, patient, base=HEALTHY, **overrides):
+        return self.prediction_for(self.send(patient, base, **overrides))
