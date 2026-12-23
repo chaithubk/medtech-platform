@@ -1,0 +1,66 @@
+# Fault scenarios for a milestone candidate: services are built from the submodules
+# and from the cloud commits in cloud-ref.env, so nothing has to be released first.
+# Run it with tests/scenarios/run.sh.
+#
+# The broker is a separate service (the publisher image bundles its own) so a test
+# can start it late or stop it. The test is the only writer of medtech/vitals/latest.
+name: medtech-scenarios
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0.20
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports: ["127.0.0.1:${SCENARIO_MQTT_PORT:-21883}:1883"]
+
+  edge:
+    image: medtech-scenarios-edge
+    build: ../../medtech-edge-analytics
+    environment:
+      MQTT_BROKER: broker
+      MODEL_PATH: /app/models/sepsis_model.tflite
+      VITAL_INTERVAL_S: "1"
+      LOGLEVEL: INFO
+
+  ui:
+    image: medtech-scenarios-ui
+    build: ../../medtech-clinician-ui
+    environment:
+      MQTT_BROKER: broker
+      UI_HTTP_BIND: 0.0.0.0
+      DATA_STALE_TIMEOUT_MS: "5000"
+    ports: ["127.0.0.1:${SCENARIO_UI_PORT:-28080}:8080"]
+
+  # Created by the previous release's init.sql, so the new API has a real upgrade to do.
+  # That script fails on its last statement; the restart then starts the database it left.
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: medtech
+      POSTGRES_PASSWORD: medtech123  # test only, never published
+      POSTGRES_DB: telemetry
+    volumes:
+      - ${CLOUD_PREV_DIR:?run tests/scenarios/run.sh}/config/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+
+  cloud-prev:
+    image: medtech-scenarios-cloud-prev
+    build:
+      context: ${CLOUD_PREV_DIR:?run tests/scenarios/run.sh}
+      dockerfile: Dockerfile.api
+    environment: &cloud-env
+      MQTT_BROKER: broker
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: medtech
+      POSTGRES_PASSWORD: medtech123
+      POSTGRES_DB: telemetry
+      # InfluxDB is optional for the API and not under test: refuse at once.
+      INFLUXDB_URL: http://127.0.0.1:9
+    ports: ["127.0.0.1:${SCENARIO_CLOUD_PREV_PORT:-28001}:8000"]
+
+  cloud:
+    image: medtech-scenarios-cloud
+    build:
+      context: ${CLOUD_DIR:?run tests/scenarios/run.sh}
+      dockerfile: Dockerfile.api
+    environment: *cloud-env
+    ports: ["127.0.0.1:${SCENARIO_CLOUD_PORT:-28000}:8000"]

@@ -5,6 +5,22 @@ No manual version editing is required — the pipelines handle all version bumpi
 
 ---
 
+## Test a milestone candidate first
+
+A candidate is a set of service commits, not a tag. The service `Release` workflows publish
+no image for a pre-release, and an `-rc` tag would break their next version calculation.
+
+1. Open a draft PR that points the submodules at the candidate commits. Set `CLOUD_REF` in
+   [`tests/scenarios/cloud-ref.env`](../tests/scenarios/cloud-ref.env) if cloud changed.
+2. The **Candidate stack** CI job builds those commits and runs `tests/integration_test.py`,
+   then the fault scenarios: late broker start, two patients, bad message, stale feed,
+   Postgres upgrade and database failure. Locally: `tests/scenarios/run.sh`.
+3. If a service needs a fix, merge it there, move the submodule and let CI run again.
+4. When CI is green, release each changed service from the tested commit: its `main` must
+   still point at that commit. Then bump the image tags in the same PR and merge it.
+
+---
+
 ## Prerequisites
 
 Before triggering a release, each component service must have its own GitHub Release published in its own repo (`medtech-vitals-publisher`, `medtech-edge-analytics`, `medtech-clinician-ui`).  

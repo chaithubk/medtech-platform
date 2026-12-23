@@ -137,6 +137,54 @@ jobs:
         with:
           image: medtech-platform:ci
 
+  # ── Candidate stack ─────────────────────────────────────────────────────────
+  # Tests the service commits the submodules point at, built from source, so a
+  # milestone candidate is proven before any service is released (docs/releasing.md).
+  candidate-stack:
+    name: Candidate stack
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install test dependencies
+        run: pip install -r tests/requirements.txt -r tests/scenarios/requirements.txt
+
+      - name: Start the platform stack from source
+        run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+      - name: Integration tests
+        run: python3 tests/integration_test.py
+
+      - name: Platform logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the platform stack
+        if: always()
+        run: docker compose down --volumes
+
+      - name: Fault scenarios (edge, UI and cloud)
+        run: tests/scenarios/run.sh
+
+      - name: Upload scenario logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scenario-logs
+          path: scenario-logs/
+          if-no-files-found: ignore
+
   # ── Contract labels (ADR 0003) ──────────────────────────────────────────────
   # The grouped cd-managed images must agree on contract MAJOR. Images released
   # before the org.medtech.contract.version label existed only warn.
@@ -188,7 +236,7 @@ jobs:
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, smoke-test, contract-labels, contract-pins]
+    needs: [lint, test, security, smoke-test, candidate-stack, contract-labels, contract-pins]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
