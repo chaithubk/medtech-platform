@@ -36,7 +36,7 @@ services:
   # Service 2: Edge Analytics (Sepsis Detection)
   # ============================================================
   edge-analytics:
-    image: ghcr.io/chaithubk/medtech-edge-analytics:v2.7.0  # cd-managed
+    image: ghcr.io/chaithubk/medtech-edge-analytics:v2.8.0  # cd-managed
     container_name: edge-analytics
     hostname: edge-analytics
     
@@ -64,7 +64,7 @@ services:
   # Service 3: Clinician UI (Dashboard)
   # ============================================================
   clinician-ui:
-    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.3.1  # cd-managed
+    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.4.0  # cd-managed
     container_name: clinician-ui
     hostname: clinician-ui
     
