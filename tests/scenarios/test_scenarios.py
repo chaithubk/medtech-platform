@@ -2,6 +2,7 @@
 
 import json
 import time
+from contextlib import contextmanager
 
 import pytest
 from websockets.sync.client import connect
@@ -78,6 +79,37 @@ def test_ui_never_shows_another_patients_risk(bus):
     finally:
         compose("unpause", "edge")
     wait_for("patient B's own risk", lambda: ui_shows("patient-b")["prediction"]["available"])
+
+
+# ── Risk from the real publisher ─────────────────────────────────────────────
+@contextmanager
+def real_publisher(scenario, patient):
+    """The shipped publisher is the only vitals writer inside this block."""
+    compose("up", "-d", "publisher", PUBLISHER_SCENARIO=scenario, PUBLISHER_PATIENT=patient)
+    try:
+        yield
+    finally:
+        compose("rm", "-sf", "publisher")
+
+
+@pytest.mark.parametrize(
+    "scenario, stage, level, low, high",
+    [("healthy", "none", "LOW", 0, 30), ("critical", "septic_shock", "HIGH", 70, 100)],
+)
+def test_publisher_scenario_reaches_the_screen(bus, scenario, stage, level, low, high):
+    patient = f"publisher-{scenario}"
+    with real_publisher(scenario, patient):
+        vitals = wait_for("three samples", lambda: (v := bus.vitals_of(patient))[2:] and v, 40)[:3]
+        for vital in vitals:
+            assert (vital["scenario"], vital["sepsis_stage"]) == (scenario, stage)
+            prediction = bus.prediction_for(vital)
+            assert prediction["risk_level"] == level, prediction
+            assert low <= prediction["risk_score"] <= high, prediction
+
+        state = wait_for("the risk on screen", lambda: (s := ui_shows(patient)) and s["prediction"]["available"] and s)
+        assert state["status"] == "Connected"
+        assert state["prediction"]["level"] == level, state["prediction"]
+        assert low <= int(state["prediction"]["risk"]) <= high
 
 
 # ── Bad message ──────────────────────────────────────────────────────────────
