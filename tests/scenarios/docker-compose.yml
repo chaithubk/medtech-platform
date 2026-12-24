@@ -3,7 +3,8 @@
 # Run it with tests/scenarios/run.sh.
 #
 # The broker is a separate service (the publisher image bundles its own) so a test
-# can start it late or stop it. The test is the only writer of medtech/vitals/latest.
+# can start it late or stop it. The test is the only writer of medtech/vitals/latest,
+# except while it runs the real publisher (profile "publisher") and sends nothing itself.
 name: medtech-scenarios
 
 services:
@@ -11,6 +12,18 @@ services:
     image: eclipse-mosquitto:2.0.20
     command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
     ports: ["127.0.0.1:${SCENARIO_MQTT_PORT:-21883}:1883"]
+
+  # Started by a test, which picks the scenario and the patient.
+  publisher:
+    image: medtech-scenarios-publisher
+    build: ../../medtech-vitals-publisher
+    profiles: [publisher]
+    entrypoint: ["python", "-m", "src"]  # without the bundled broker
+    environment:
+      MQTT_BROKER: broker
+      PUBLISH_INTERVAL_S: "1"
+      SCENARIO: ${PUBLISHER_SCENARIO:-healthy}
+      PATIENT_ID: ${PUBLISHER_PATIENT:-publisher}
 
   edge:
     image: medtech-scenarios-edge

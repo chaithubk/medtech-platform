@@ -20,7 +20,7 @@ for name in CLOUD:"$CLOUD_REF" CLOUD_PREV:"$CLOUD_PREV_REF"; do
   export "${name%%:*}_DIR=$dir"
 done
 
-COMPOSE=(docker compose -f "$HERE/docker-compose.yml")
+COMPOSE=(docker compose -f "$HERE/docker-compose.yml" --profile publisher)
 cleanup() {
   "${COMPOSE[@]}" logs --no-color --timestamps > "$LOG_DIR/services.log" 2>&1 || true
   "${COMPOSE[@]}" down --volumes --timeout 5 >/dev/null 2>&1 || true

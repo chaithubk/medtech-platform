@@ -36,9 +36,12 @@ SHOCK = {
 }  # fmt: skip
 
 
-def compose(*args, check=True):
+def compose(*args, check=True, **env):
     result = subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), *args], capture_output=True, text=True
+        ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **env},
     )
     if check and result.returncode:
         raise RuntimeError(f"docker compose {' '.join(args)}: {result.stderr}")
@@ -82,10 +85,11 @@ def wait_for(what, probe, timeout=30.0):
 
 
 class Bus:
-    """The single vitals writer, and a record of what edge publishes."""
+    """The vitals writer unless the real publisher runs, and a record of the bus."""
 
     def __init__(self):
         self.version = json.loads(PIN.read_text(encoding="utf-8"))["tag"].lstrip("v")
+        self.vitals = []
         self.predictions = []
         self.status = None
         self.connected = threading.Event()
@@ -99,10 +103,13 @@ class Bus:
         self._client.loop_start()
 
     def _on_connect(self, client, *_):
-        client.subscribe([(PREDICTIONS, 1), (STATUS, 1)])
+        client.subscribe([(VITALS, 1), (PREDICTIONS, 1), (STATUS, 1)])
         self.connected.set()
 
     def _on_message(self, _client, _userdata, msg):
+        if msg.topic == VITALS:
+            self.vitals.append(msg.payload)  # raw: some tests send invalid JSON
+            return
         payload = json.loads(msg.payload)
         if msg.topic == STATUS:
             self.status = payload["status"]
@@ -148,6 +155,16 @@ class Bus:
             )
 
         return wait_for(f"a prediction for {vital['patient_id']} at {vital['timestamp']}", find, timeout)
+
+    def vitals_of(self, patient):
+        """Samples of one patient, for tests where the real publisher is the writer."""
+        samples = []
+        for raw in list(self.vitals):
+            try:
+                samples.append(json.loads(raw))
+            except ValueError:
+                continue
+        return [s for s in samples if s["patient_id"] == patient]
 
     def score(self, patient, base=HEALTHY, **overrides):
         return self.prediction_for(self.send(patient, base, **overrides))
