@@ -11,6 +11,7 @@ from harness import (
     CLOUD,
     CLOUD_PORT,
     CLOUD_PREV,
+    FILTER_SAMPLES,
     HEALTHY,
     SHOCK,
     compose,
@@ -43,8 +44,7 @@ def test_services_wait_for_a_late_broker(bus):
     wait_for("edge to report ok", lambda: bus.status == "ok", 70)
     wait_for("the UI to connect", lambda: ui_state()["status"] in ("Connected", "No Data"), 40)
 
-    vital = bus.send("late-broker")
-    bus.prediction_for(vital)
+    bus.score("late-broker")
     wait_for("the risk on screen", lambda: ui_shows("late-broker")["prediction"]["available"])
 
 
@@ -78,6 +78,7 @@ def test_ui_never_shows_another_patients_risk(bus):
         assert state["prediction"] == {"available": False, "reason": "Awaiting prediction for this patient"}
     finally:
         compose("unpause", "edge")
+    bus.score("patient-b", SHOCK)
     wait_for("patient B's own risk", lambda: ui_shows("patient-b")["prediction"]["available"])
 
 
@@ -99,7 +100,9 @@ def real_publisher(scenario, patient):
 def test_publisher_scenario_reaches_the_screen(bus, scenario, stage, level, low, high):
     patient = f"publisher-{scenario}"
     with real_publisher(scenario, patient):
-        vitals = wait_for("three samples", lambda: (v := bus.vitals_of(patient))[2:] and v, 40)[:3]
+        first = FILTER_SAMPLES - 1  # the first sample that is scored
+        wait_for("three scored samples", lambda: bus.vitals_of(patient)[first + 2 :], 40)
+        vitals = bus.vitals_of(patient)[first : first + 3]
         for vital in vitals:
             assert (vital["scenario"], vital["sepsis_stage"]) == (scenario, stage)
             prediction = bus.prediction_for(vital)
@@ -148,12 +151,9 @@ def test_a_silent_feed_turns_stale_and_recovers(bus):
     assert state["age_s"] >= 5
 
     # Two minutes later: edge must not bridge the gap with the old samples.
-    resumed = bus.vital("stale-feed", HEALTHY)
-    resumed["timestamp"] += 120_000
-    bus.send_raw(json.dumps(resumed))
-    assert bus.prediction_for(resumed)["risk_score"] == pytest.approx(fresh)
+    bus._last_ts += 120_000
+    assert bus.score("stale-feed", HEALTHY)["risk_score"] == pytest.approx(fresh)
     wait_for("the UI to recover", lambda: ui_state()["status"] == "Connected")
-    bus._last_ts = resumed["timestamp"]
 
 
 def test_a_crashed_edge_is_reported_and_its_risk_withdrawn(bus):
@@ -174,7 +174,7 @@ def test_the_new_api_upgrades_the_previous_database(bus):
 
     def stored():
         bus.send("before-upgrade", SHOCK)
-        return int(psql("SELECT count(*) FROM vitals")) >= 3
+        return int(psql("SELECT count(*) FROM vitals")) >= FILTER_SAMPLES + 2
 
     wait_for("readings from the previous API", stored, 60)
     compose("rm", "-sf", "cloud-prev")

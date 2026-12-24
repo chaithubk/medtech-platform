@@ -22,6 +22,9 @@ VITALS = "medtech/vitals/latest"
 PREDICTIONS = "medtech/predictions/sepsis"
 STATUS = "medtech/predictions/status"
 
+# Edge scores the median of this many samples, so a new patient has no score before.
+FILTER_SAMPLES = 5
+
 HEALTHY = {
     "hr": 78.0, "bp_sys": 121.0, "bp_dia": 79.0, "o2_sat": 98.0, "temperature": 36.9,
     "respiratory_rate": 15.0, "wbc": 7.2, "lactate": 0.9, "creatinine": 0.9,
@@ -121,8 +124,8 @@ class Bus:
         self._client.loop_stop()
 
     def vital(self, patient, base=HEALTHY, **overrides):
-        """A contract-valid sample, one second after the previous one unless given a timestamp."""
-        self._last_ts = max(int(time.time() * 1000), self._last_ts + 1000)
+        """A contract-valid sample, 200 ms after the previous one unless given a timestamp."""
+        self._last_ts = max(int(time.time() * 1000), self._last_ts + 200)
         return {
             "version": self.version,
             "timestamp": self._last_ts,
@@ -167,4 +170,7 @@ class Bus:
         return [s for s in samples if s["patient_id"] == patient]
 
     def score(self, patient, base=HEALTHY, **overrides):
-        return self.prediction_for(self.send(patient, base, **overrides))
+        """Send enough equal samples to fill edge's median filter; return the last one's score."""
+        for _ in range(FILTER_SAMPLES):
+            vital = self.send(patient, base, **overrides)
+        return self.prediction_for(vital)

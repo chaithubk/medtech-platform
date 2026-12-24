@@ -161,10 +161,8 @@ def test_analytics_flow():
     print("\n🧠 Test 2: Analytics Flow")
     print("-" * 50)
     
-    # Wait for analytics to process vitals
-    time.sleep(20)
-    
-    prediction_data = MQTTTester.subscribe_topic("medtech/predictions/sepsis", timeout_sec=15)
+    # Edge scores the median of the last 5 samples, so the first prediction can take 50 s.
+    prediction_data = MQTTTester.subscribe_topic("medtech/predictions/sepsis", timeout_sec=75)
     
     if not prediction_data:
         print("❌ FAILED: No prediction data received")
