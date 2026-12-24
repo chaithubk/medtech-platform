@@ -159,13 +159,15 @@ Without this platform, each service team would test only in isolation. The platf
 
 ---
 
-## 8. Regulatory & Standards Alignment
+## 8. Standards Used as Learning References
+
+These standards and guidance documents are learning references. The concepts are described in our own words. The project is not a medical device, makes no regulatory submission and claims no conformity.
 
 | Standard | Relevance to This Product |
 |---|---|
-| **IEC 62304:2015 §5.6** | Integration testing is a formal IEC 62304 activity. The platform's integration test suite constitutes the software integration test evidence. Automated CI execution makes this evidence reproducible and traceable. |
-| **ISO 14971:2019 (verification of risk control measures)** | Integration test results are verification records for risk controls (e.g., "end-to-end latency < 500 ms" verifies the risk control for delayed alarm delivery). |
-| **IEC 60601-1-8:2006+AMD1:2012** | The 500 ms end-to-end latency target is directly derived from alarm system response time requirements. Integration tests enforce this as a gated CI requirement. |
+| **IEC 62304:2015 §5.6** | Informs the integration testing practice. CI runs make the results reproducible and traceable. |
+| **ISO 14971:2019 (verification of risk control measures)** | Informs linking tests to risks, for example the end-to-end latency test to the risk of a delayed alarm. |
+| **IEC 60601-1-8 (Ed. 2.2, 2006+AMD1:2012+AMD2:2020)** | Alarm concepts only. The 500 ms end-to-end latency is a project target, not a value from the standard. Integration tests enforce it as a CI gate. |
 | **HL7 FHIR** | Validated MQTT payload field alignment (via contract parity check) ensures that downstream FHIR mapping in the cloud backend is not broken by field renames or type changes. |
 
 ---
@@ -197,6 +199,6 @@ Without this platform, each service team would test only in isolation. The platf
 
 ## 11. Open Questions
 
-1. Should the platform integration test suite be promoted to the canonical system test suite referenced in the IEC 62304 Design History File?
+1. Should the platform integration test suite be promoted to the platform's canonical system test suite?
 2. Should the platform support a multi-scenario test mode that cycles through `healthy`, `sepsis_onset`, and `critical` in a single CI run?
 3. Should `medtech-telemetry-cloud` be added as an optional service in the compose file behind a Docker Compose profile?
