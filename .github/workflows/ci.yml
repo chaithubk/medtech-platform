@@ -64,6 +64,9 @@ jobs:
       - name: Check Python test file syntax
         run: python3 -m py_compile tests/integration_test.py
 
+      - name: Latency check fails outside its limits
+        run: pip install pytest && pytest tests/test_latency_check.py -q
+
       - name: Validate compose override merges cleanly
         run: |
           # Ensure build override is compatible with the base compose file

@@ -16,6 +16,11 @@ except ImportError:  # pragma: no cover - reported by the contract tests
 
 CONTRACT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "contracts", "predictions")
 
+# docs/prd/PRD-005-platform.md (vitals to prediction) and edge-analytics PRD-003 (inference).
+MAX_END_TO_END_MS = 500
+MAX_INFERENCE_MS = 100
+LATENCY_SAMPLES = 3
+
 
 class MQTTTester:
     """Test MQTT communication between services."""
@@ -52,6 +57,28 @@ class MQTTTester:
         except Exception as e:
             print(f"❌ Error subscribing to {topic}: {e}")
             return None
+
+    @staticmethod
+    def timed_messages(topic: str, count: int, timeout_sec: int) -> list:
+        """Return up to ``count`` (JSON payload, arrival time in epoch ms) pairs."""
+        result = subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "--network", "medtech-platform_medtech-network",
+                "--entrypoint", "mosquitto_sub",
+                "eclipse-mosquitto:2",
+                "-h", "vitals-publisher",
+                "-t", topic,
+                "-C", str(count),
+                "-W", str(timeout_sec),
+                "-F", "%U %x",  # arrival time in seconds, payload in hex
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec + 15,
+        )
+        pairs = (line.split() for line in result.stdout.splitlines())
+        return [(json.loads(bytes.fromhex(payload)), float(at) * 1000) for at, payload in pairs]
 
     @staticmethod
     def validate_json(data: str) -> bool:
@@ -224,38 +251,38 @@ def test_end_to_end():
         return False
 
 
+def latency_failures(samples: list) -> list:
+    """Return why the samples miss the PRD-005 limits; no samples is a failure too.
+
+    Each sample is (prediction payload, arrival time at a subscriber in epoch ms).
+    """
+    failures = []
+    if len(samples) < LATENCY_SAMPLES:
+        failures.append(f"received {len(samples)} predictions, need {LATENCY_SAMPLES}")
+    for prediction, arrived_ms in samples:
+        inference_ms = prediction["model_latency_ms"]
+        end_to_end_ms = arrived_ms - prediction["vitals_timestamp"]
+        print(f"  inference {inference_ms:.1f} ms, vitals to prediction {end_to_end_ms:.0f} ms")
+        if not 0 <= inference_ms < MAX_INFERENCE_MS:
+            failures.append(f"inference took {inference_ms:.1f} ms, limit {MAX_INFERENCE_MS} ms")
+        # A negative delay means the clocks disagree, so the measurement proves nothing.
+        if not 0 <= end_to_end_ms < MAX_END_TO_END_MS:
+            failures.append(f"vitals to prediction took {end_to_end_ms:.0f} ms, limit {MAX_END_TO_END_MS} ms")
+    return failures
+
+
 def test_latency():
-    """Test inference latency."""
+    """Predictions must follow their vitals within the latency limits."""
     print("\n⚡ Test 4: Latency Check")
     print("-" * 50)
-    
-    try:
-        result = subprocess.run(
-            ["docker", "logs", "edge-analytics"],
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
-        
-        logs = result.stdout
-        
-        # Look for latency metrics in logs
-        latency_found = False
-        for line in logs.split("\n"):
-            if "latency" in line.lower() or "inference" in line.lower():
-                print(f"  {line.strip()}")
-                latency_found = True
-        
-        if latency_found:
-            print("✅ PASSED: Latency metrics found")
-            return True
-        else:
-            print("⚠️  SKIPPED: No explicit latency metrics in logs")
-            return True  # Non-critical
-    
-    except Exception as e:
-        print(f"⚠️  SKIPPED: Could not check latency: {e}")
-        return True
+
+    failures = latency_failures(MQTTTester.timed_messages("medtech/predictions/sepsis", LATENCY_SAMPLES, 60))
+    if failures:
+        print(f"❌ FAILED: {'; '.join(failures)}")
+        return False
+
+    print("✅ PASSED: Latency within limits")
+    return True
 
 
 def test_clinician_ui_flow():
