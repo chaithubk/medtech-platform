@@ -82,6 +82,56 @@ def test_ui_never_shows_another_patients_risk(bus):
     wait_for("patient B's own risk", lambda: ui_shows("patient-b")["prediction"]["available"])
 
 
+# ── Alarms ───────────────────────────────────────────────────────────────────
+# These run before the stale-feed test, which moves the sample clock ahead of edge's.
+def alarms_on_screen(patient):
+    alarms = ui_state()["alarms"]
+    shown = {a["label"]: a["state"] for a in alarms["items"] if a["patient_id"] == patient}
+    return shown if alarms["available"] else None
+
+
+def test_one_bad_sample_raises_no_alarm(bus):
+    bus.score("alarm-spike")
+    spike = bus.send("alarm-spike", SHOCK)
+    assert bus.prediction_for(spike)["risk_level"] == "LOW"
+    bus.score("alarm-spike")
+    assert bus.events_of("alarm-spike") == []
+
+
+def test_an_alarm_is_shown_survives_an_edge_crash_and_ends_when_acknowledged(bus):
+    patient = "alarm-spo2"
+    bus.score(patient)
+    bus.send(patient, o2_sat=84.0)
+    bus.send(patient, o2_sat=84.0)
+    wait_for("the alarm on screen within 1 s", lambda: alarms_on_screen(patient), 1.0)
+    assert alarms_on_screen(patient) == {"Oxygen level low": "ACTIVE_UNACKED"}
+    raised = bus.alarms_of(patient)["SPO2_LOW"]
+
+    before = bus.alarm_state["writer_session_id"]
+    compose("kill", "-s", "KILL", "edge")
+    compose("up", "-d", "edge")
+    wait_for("the new edge to publish alarms", lambda: bus.alarm_state["writer_session_id"] != before)
+    assert bus.alarms_of(patient) == {"SPO2_LOW": raised}
+
+    # The cause is gone, but nobody has seen the alarm yet.
+    bus.score(patient)
+    wait_for("the alarm to latch", lambda: alarms_on_screen(patient) == {"Oxygen level low": "LATCHED_UNACKED"})
+    bus.acknowledge(raised)
+    wait_for("the alarm to end", lambda: alarms_on_screen(patient) == {})
+    assert [event for event, _ in bus.events_of(patient)] == ["RAISED", "CLEARED", "ACKNOWLEDGED", "ENDED"]
+
+
+def test_a_silent_edge_is_never_shown_as_no_alarms(bus):
+    bus.score("alarm-silent")
+    wait_for("live alarm monitoring", lambda: ui_state()["alarms"]["available"])
+    compose("pause", "edge")
+    try:
+        wait_for("alarm monitoring to be unavailable", lambda: not ui_state()["alarms"]["available"], 20)
+    finally:
+        compose("unpause", "edge")
+    wait_for("alarm monitoring to return", lambda: ui_state()["alarms"]["available"])
+
+
 # ── Risk from the real publisher ─────────────────────────────────────────────
 @contextmanager
 def real_publisher(scenario, patient):
@@ -113,6 +163,10 @@ def test_publisher_scenario_reaches_the_screen(bus, scenario, stage, level, low,
         assert state["status"] == "Connected"
         assert state["prediction"]["level"] == level, state["prediction"]
         assert low <= int(state["prediction"]["risk"]) <= high
+        if level == "HIGH":
+            assert "Sepsis risk high" in wait_for("the alarms on screen", lambda: alarms_on_screen(patient))
+        else:
+            assert alarms_on_screen(patient) == {}
 
 
 # ── Bad message ──────────────────────────────────────────────────────────────
