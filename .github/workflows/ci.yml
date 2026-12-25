@@ -177,7 +177,7 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-      - name: Fault scenarios (edge, UI and cloud)
+      - name: Whole-system behaviour and faults (publisher, edge, UI and cloud)
         run: tests/scenarios/run.sh
 
       - name: Upload scenario logs
