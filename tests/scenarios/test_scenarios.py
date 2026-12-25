@@ -14,6 +14,8 @@ from harness import (
     FILTER_SAMPLES,
     HEALTHY,
     SHOCK,
+    Bedside,
+    add_user,
     compose,
     get,
     psql,
@@ -116,9 +118,16 @@ def test_an_alarm_is_shown_survives_an_edge_crash_and_ends_when_acknowledged(bus
     # The cause is gone, but nobody has seen the alarm yet.
     bus.score(patient)
     wait_for("the alarm to latch", lambda: alarms_on_screen(patient) == {"Oxygen level low": "LATCHED_UNACKED"})
-    bus.acknowledge(raised)
+    add_user("nurse-01", "271828")
+    bedside = Bedside()
+    assert bedside.acknowledge(raised) == 401, "acknowledged without signing in"
+    assert bedside.post("/api/sign-in", user="nurse-01", pin="000000") == 403
+    assert bedside.post("/api/sign-in", user="nurse-01", pin="271828") == 200
+    assert bedside.acknowledge(raised) == 200
     wait_for("the alarm to end", lambda: alarms_on_screen(patient) == {})
     assert [event for event, _ in bus.events_of(patient)] == ["RAISED", "CLEARED", "ACKNOWLEDGED", "ENDED"]
+    (acknowledged,) = [e for e in bus.alarm_events if e["event"] == "ACKNOWLEDGED" and e["patient_id"] == patient]
+    assert acknowledged["actor_id"] == "nurse-01"
 
 
 def test_a_silent_edge_is_never_shown_as_no_alarms(bus):

@@ -5,8 +5,8 @@ import os
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
-import uuid
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
@@ -24,7 +24,6 @@ PREDICTIONS = "medtech/predictions/sepsis"
 STATUS = "medtech/predictions/status"
 ALARM_STATE = "medtech/alarms/state"
 ALARM_EVENTS = "medtech/alarms/events"
-ALARM_ACK = "medtech/alarms/ack"
 
 # Edge scores the median of this many samples, so a new patient has no score before.
 FILTER_SAMPLES = 5
@@ -43,10 +42,11 @@ SHOCK = {
 }  # fmt: skip
 
 
-def compose(*args, check=True, **env):
+def compose(*args, check=True, stdin=None, **env):
     result = subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
         capture_output=True,
+        input=stdin,
         text=True,
         env={**os.environ, **env},
     )
@@ -74,6 +74,29 @@ def get(url):
 
 def ui_state():
     return get(f"{UI}/api/state")
+
+
+class Bedside:
+    """A browser at the bedside: calls the UI like its page does and keeps the session cookie."""
+
+    def __init__(self):
+        self._open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor()).open
+
+    def post(self, path, **body):
+        """Return the HTTP status."""
+        request = urllib.request.Request(f"{UI}{path}", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        try:
+            with self._open(request, timeout=10) as resp:
+                return resp.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    def acknowledge(self, alarm):
+        return self.post("/api/acknowledge", alarm_id=alarm["alarm_id"], patient_id=alarm["patient_id"])
+
+
+def add_user(user, pin):
+    compose("exec", "-T", "ui", "python3", "-m", "clinician_ui.auth", user, "/tmp/users.json", stdin=f"{pin}\n{pin}\n")
 
 
 def wait_for(what, probe, timeout=30.0):
@@ -163,18 +186,6 @@ class Bus:
 
     def events_of(self, patient):
         return [(e["event"], e["condition"]) for e in self.alarm_events if e["patient_id"] == patient]
-
-    def acknowledge(self, alarm):
-        """Stands in for the UI, which cannot acknowledge yet."""
-        request = {
-            "version": self.version,
-            "ack_id": uuid.uuid4().hex,
-            "alarm_id": alarm["alarm_id"],
-            "patient_id": alarm["patient_id"],
-            "actor_id": "scenario-user",
-            "timestamp_ms": int(time.time() * 1000),
-        }
-        self._client.publish(ALARM_ACK, json.dumps(request), qos=1).wait_for_publish(5)
 
     def prediction_for(self, vital, timeout=15.0):
         def find():

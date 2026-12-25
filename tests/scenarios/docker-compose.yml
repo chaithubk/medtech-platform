@@ -41,6 +41,7 @@ services:
       MQTT_BROKER: broker
       UI_HTTP_BIND: 0.0.0.0
       DATA_STALE_TIMEOUT_MS: "5000"
+      UI_USERS_FILE: /tmp/users.json
     ports: ["127.0.0.1:${SCENARIO_UI_PORT:-28080}:8080"]
 
   # Created by the previous release's init.sql, so the new API has a real upgrade to do.
