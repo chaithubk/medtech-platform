@@ -267,18 +267,23 @@ def test_two_patients_in_the_same_millisecond_are_both_stored(bus):
 
 
 # ── Database failure ─────────────────────────────────────────────────────────
-def test_alerts_survive_a_database_outage(bus):
-    with connect(f"ws://127.0.0.1:{CLOUD_PORT}/api/v1/stream") as ws:
+def test_alarm_history_survives_a_database_outage(bus):
+    patient = "db-outage"
+    # The stale feed test left the sample clock ahead, and edge raises no alarm for such a sample.
+    bus._last_ts = 0
+    # No queue limit: websockets 14.1 never returns from close() with more than 16 unread messages.
+    with connect(f"ws://127.0.0.1:{CLOUD_PORT}/api/v1/stream", max_queue=None) as ws:
         compose("stop", "-t", "5", "postgres")
-        vital = bus.send("db-outage", SHOCK)
+        bus.score(patient, SHOCK)
+        wait_for("the alarm at the bedside", lambda: alarms_on_screen(patient))
 
         live = None
         deadline = time.monotonic() + 15
         while live is None and time.monotonic() < deadline:
-            event = json.loads(ws.recv(timeout=15))
-            if event["type"] == "alert" and event["data"]["patient_id"] == "db-outage":
-                live = event["data"]
-        assert live, "no live alert while the database was down"
+            message = json.loads(ws.recv(timeout=15))
+            if message["type"] == "alarm_event" and message["data"]["patient_id"] == patient:
+                live = message["data"]
+        assert live, "no live alarm event while the database was down"
 
     health = wait_for("degraded health", lambda: (h := get(f"{CLOUD}/health"))["status"] == "degraded" and h)
     assert (health["mqtt"], health["database"]) == ("connected", "unavailable")
@@ -286,7 +291,7 @@ def test_alerts_survive_a_database_outage(bus):
 
     start_postgres()
     wait_for("the backlog to drain", lambda: get(f"{CLOUD}/health")["storage_backlog"] == 0, 60)
-    where = f"patient_id = 'db-outage' AND sample_timestamp = {vital['timestamp']}"
-    stored = psql(f"SELECT alert_type, count(*) FROM alerts WHERE vital_id IS NOT NULL AND {where} GROUP BY 1")
-    assert stored, "the alert was not stored after the outage"
-    assert all(row.endswith("|1") for row in stored.splitlines()), stored
+    history = get(f"{CLOUD}/api/v1/alarms/events?limit=100")[::-1]
+    stored = [(e["writer_session_id"], e["sequence"], e["event"]) for e in history if e["patient_id"] == patient]
+    sent = [(e["writer_session_id"], e["sequence"], e["event"]) for e in bus.alarm_events if e["patient_id"] == patient]
+    assert stored == sent, "the history differs from what edge reported"
