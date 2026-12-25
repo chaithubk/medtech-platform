@@ -271,7 +271,8 @@ def test_alarm_history_survives_a_database_outage(bus):
     patient = "db-outage"
     # The stale feed test left the sample clock ahead, and edge raises no alarm for such a sample.
     bus._last_ts = 0
-    with connect(f"ws://127.0.0.1:{CLOUD_PORT}/api/v1/stream") as ws:
+    # No queue limit: websockets 14.1 never returns from close() with more than 16 unread messages.
+    with connect(f"ws://127.0.0.1:{CLOUD_PORT}/api/v1/stream", max_queue=None) as ws:
         compose("stop", "-t", "5", "postgres")
         bus.score(patient, SHOCK)
         wait_for("the alarm at the bedside", lambda: alarms_on_screen(patient))
