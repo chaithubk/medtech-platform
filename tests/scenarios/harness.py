@@ -41,6 +41,14 @@ SHOCK = {
     "scenario": "critical", "scenario_stage": "septic_shock", "quality": "good",
 }  # fmt: skip
 
+# Early sepsis: closer to the limits than SHOCK, so the score climbs more slowly.
+SEPSIS = {
+    "hr": 125.0, "bp_sys": 95.0, "bp_dia": 55.0, "o2_sat": 88.0, "temperature": 39.5,
+    "respiratory_rate": 26.0, "wbc": 14.5, "lactate": 3.2, "creatinine": 2.2,
+    "altered_mentation": True, "sirs_score": 3, "qsofa_score": 2, "sepsis_stage": "sepsis",
+    "scenario": "sepsis", "scenario_stage": "sepsis_onset", "quality": "good",
+}  # fmt: skip
+
 
 def compose(*args, check=True, stdin=None, **env):
     result = subprocess.run(
@@ -58,7 +66,20 @@ def compose(*args, check=True, stdin=None, **env):
 def psql(sql, database="telemetry"):
     # Over TCP: the socket also answers while the image is still running init.sql.
     return compose(
-        "exec", "-T", "postgres", "psql", "-h", "127.0.0.1", "-U", "medtech", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atc", sql
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-h",
+        "127.0.0.1",
+        "-U",
+        "medtech",
+        "-d",
+        database,
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-Atc",
+        sql,
     ).strip()
 
 
@@ -74,6 +95,19 @@ def get(url):
 
 def ui_state():
     return get(f"{UI}/api/state")
+
+
+def ui_shows(patient):
+    """The screen state if it shows this patient's vitals, else None."""
+    state = ui_state()
+    return state if state["vitals"] and state["vitals"]["patient_id"] == patient else None
+
+
+def alarms_on_screen(patient):
+    """The patient's alarms by label, or None while alarm monitoring is unavailable."""
+    alarms = ui_state()["alarms"]
+    shown = {a["label"]: a["state"] for a in alarms["items"] if a["patient_id"] == patient}
+    return shown if alarms["available"] else None
 
 
 class Bedside:
