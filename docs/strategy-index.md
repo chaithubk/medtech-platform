@@ -60,7 +60,7 @@ ADRs follow the **Nygard standard**: Context → Decision → Rationale → Cons
 | [ADR-001](https://github.com/chaithubk/medtech-vitals-publisher/blob/main/docs/adr/ADR-001-contract-management-migration.md) | Contract Management Migration | Accepted |
 | [ADR-002](https://github.com/chaithubk/medtech-vitals-publisher/blob/main/docs/adr/ADR-002-mqtt-for-inter-service-telemetry.md) | MQTT for Inter-Service Telemetry Transport | Accepted |
 | [ADR-003](https://github.com/chaithubk/medtech-edge-analytics/blob/main/docs/adr/ADR-003-on-device-tflite-inference.md) | On-Device TFLite Inference for sepsis risk detection | Accepted |
-| [ADR-004](https://github.com/chaithubk/medtech-device-os/blob/main/docs/adr/ADR-004-qemu-arm64-validation.md) | QEMU ARM64 for initial software validation before NXP i.MX8MP hardware | Accepted |
+| [ADR-004](https://github.com/chaithubk/medtech-device-os/blob/main/docs/adr/ADR-004-qemu-arm64-validation.md) | QEMU ARM64 for initial software validation before real hardware | Accepted |
 | [ADR-005](https://github.com/chaithubk/medtech-device-os/blob/main/docs/adr/ADR-005-spdx-sbom.md) | SPDX 2.2 for Software Bill of Materials (SBOM) | Accepted |
 
 ---
