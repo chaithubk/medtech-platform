@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
@@ -21,6 +22,9 @@ CLOUD_PREV = f"http://127.0.0.1:{os.environ.get('SCENARIO_CLOUD_PREV_PORT', 2800
 VITALS = "medtech/vitals/latest"
 PREDICTIONS = "medtech/predictions/sepsis"
 STATUS = "medtech/predictions/status"
+ALARM_STATE = "medtech/alarms/state"
+ALARM_EVENTS = "medtech/alarms/events"
+ALARM_ACK = "medtech/alarms/ack"
 
 # Edge scores the median of this many samples, so a new patient has no score before.
 FILTER_SAMPLES = 5
@@ -95,6 +99,8 @@ class Bus:
         self.vitals = []
         self.predictions = []
         self.status = None
+        self.alarm_state = None
+        self.alarm_events = []
         self.connected = threading.Event()
         self._last_ts = 0
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -106,7 +112,7 @@ class Bus:
         self._client.loop_start()
 
     def _on_connect(self, client, *_):
-        client.subscribe([(VITALS, 1), (PREDICTIONS, 1), (STATUS, 1)])
+        client.subscribe([(VITALS, 1), (PREDICTIONS, 1), (STATUS, 1), (ALARM_STATE, 1), (ALARM_EVENTS, 1)])
         self.connected.set()
 
     def _on_message(self, _client, _userdata, msg):
@@ -116,6 +122,10 @@ class Bus:
         payload = json.loads(msg.payload)
         if msg.topic == STATUS:
             self.status = payload["status"]
+        elif msg.topic == ALARM_STATE:
+            self.alarm_state = payload
+        elif msg.topic == ALARM_EVENTS:
+            self.alarm_events.append(payload)
         else:
             self.predictions.append(payload)
 
@@ -145,6 +155,26 @@ class Bus:
         vital = self.vital(patient, base, **overrides)
         self.send_raw(json.dumps(vital))
         return vital
+
+    def alarms_of(self, patient):
+        """Current alarms of one patient, by condition."""
+        state = self.alarm_state or {"alarms": []}
+        return {a["condition"]: a for a in state["alarms"] if a["patient_id"] == patient}
+
+    def events_of(self, patient):
+        return [(e["event"], e["condition"]) for e in self.alarm_events if e["patient_id"] == patient]
+
+    def acknowledge(self, alarm):
+        """Stands in for the UI, which cannot acknowledge yet."""
+        request = {
+            "version": self.version,
+            "ack_id": uuid.uuid4().hex,
+            "alarm_id": alarm["alarm_id"],
+            "patient_id": alarm["patient_id"],
+            "actor_id": "scenario-user",
+            "timestamp_ms": int(time.time() * 1000),
+        }
+        self._client.publish(ALARM_ACK, json.dumps(request), qos=1).wait_for_publish(5)
 
     def prediction_for(self, vital, timeout=15.0):
         def find():

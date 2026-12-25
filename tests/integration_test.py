@@ -216,6 +216,35 @@ def test_prediction_status():
     return True
 
 
+def test_alarm_state():
+    """Healthy vitals raise no alarm, and the dashboard says that alarms are monitored."""
+    print("\n🔔 Test 2c: Alarm State")
+    print("-" * 50)
+
+    data = MQTTTester.subscribe_topic("medtech/alarms/state", timeout_sec=10)
+    if not data:
+        print("❌ FAILED: No alarm state on medtech/alarms/state")
+        return False
+    state = json.loads(data)
+    errors = contract_errors(state, os.path.join("..", "alarms", "alarm-state.schema.json"))
+    if errors:
+        print(f"❌ FAILED: alarm state violates contract: {errors}")
+        return False
+    if state["alarms"]:
+        print(f"❌ FAILED: alarms on healthy vitals: {[a['condition'] for a in state['alarms']]}")
+        return False
+
+    url = os.environ.get("CLINICIAN_UI_URL", "http://localhost:8080")
+    with urllib.request.urlopen(f"{url}/api/state", timeout=5) as resp:  # nosec B310
+        shown = json.loads(resp.read())["alarms"]
+    if not shown["available"] or shown["items"]:
+        print(f"❌ FAILED: dashboard does not show 'no alarms': {shown}")
+        return False
+
+    print("✅ PASSED: No alarms, and the dashboard is monitoring")
+    return True
+
+
 def test_end_to_end():
     """Test complete end-to-end flow."""
     print("\n🔄 Test 3: End-to-End Flow")
@@ -387,6 +416,7 @@ def main():
         test_vitals_flow,
         test_analytics_flow,
         test_prediction_status,
+        test_alarm_state,
         test_end_to_end,
         test_latency,
         test_clinician_ui_flow,
