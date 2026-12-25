@@ -64,7 +64,7 @@ services:
   # Service 3: Clinician UI (Dashboard)
   # ============================================================
   clinician-ui:
-    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.5.0  # cd-managed
+    image: ghcr.io/chaithubk/medtech-clinician-ui:v3.6.0  # cd-managed
     container_name: clinician-ui
     hostname: clinician-ui
     
@@ -77,6 +77,8 @@ services:
       UI_HTTP_PORT: "8080"
       # 2.5 x PUBLISH_INTERVAL_S (10 s); the 5 s default flags every reading as stale.
       DATA_STALE_TIMEOUT_MS: "25000"
+      # Users who may acknowledge alarms. Empty until one is added, see docs/running-the-stack.md.
+      UI_USERS_FILE: "/tmp/users.json"
       LOGLEVEL: "DEBUG"
     
     ports:
