@@ -114,6 +114,16 @@ docker run -d --name medtech-platform \
 | `1883` | MQTT broker (vitals-publisher) |
 | `8080` | Clinician dashboard (clinician-ui) |
 
+#### Acknowledge alarms
+
+Nobody can acknowledge an alarm on the dashboard until you add a user. This asks for a PIN of 6 to 12 digits:
+
+```bash
+docker exec -it clinician-ui python3 -m clinician_ui.auth nurse-01 /tmp/users.json
+```
+
+Use a code, not a name. Users are lost when the container is recreated. Reload the dashboard page to see the sign-in button.
+
 ### Clone with Submodules
 
 ```bash
