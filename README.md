@@ -51,6 +51,7 @@ Stop with `docker compose down`.
 |---|---|
 | Logs, status, cleanup, building from source | [docs/running-the-stack.md](docs/running-the-stack.md) |
 | MQTT Explorer, updating submodules, repo layout, Compose files | [docs/development.md](docs/development.md) |
+| Alarm requirements, their tests and what is not covered | [docs/alarm-traceability.md](docs/alarm-traceability.md) |
 | How contract and image bumps are automated | [docs/auto-bump.md](docs/auto-bump.md) |
 | Troubleshooting and releasing | [docs/troubleshooting.md](docs/troubleshooting.md), [docs/releasing.md](docs/releasing.md) |
 | Program, project and AI context | [docs/program-context.md](docs/program-context.md), [docs/project-context.md](docs/project-context.md), [docs/ai-context.md](docs/ai-context.md) |

@@ -1,0 +1,43 @@
+# Alarm requirements and tests
+
+Which test shows that each alarm requirement holds, and what no test shows yet.
+
+Educational demo on synthetic data, not for clinical use. The limits and times are project choices, and no conformity with an alarm standard is claimed. The rules are described in edge-analytics `docs/alert-debouncing-logic.md`.
+
+Checked on 2026-12-25 against edge-analytics v2.10.0, clinician-ui v3.7.0, telemetry-cloud 8fcdd99 and device-os dc7dcad. Update a row when its test is renamed or its requirement changes.
+
+| ID | Requirement | Tests | Covered |
+|---|---|---|---|
+| ALM-001 | One or two bad samples raise no sepsis alarm | edge `tests/test_patient_window.py`: `test_median_sample_ignores_up_to_two_bad_samples`<br>platform: `test_one_bad_sample_raises_no_alarm` | Yes |
+| ALM-002 | A real critical onset raises the sepsis alarm by the 4th sample, and a sepsis onset by the 6th | edge `tests/test_alarm_service.py`: `test_high_risk_score_raises_an_alarm`<br>device-os `device_scenarios.py`: `high_risk` | Partly, see gap 1 |
+| ALM-003 | Each limit alarm raises and clears exactly at its configured values | edge `tests/test_alarm_engine.py`: `test_rule_raises_and_clears_exactly_at_its_limits`, `test_single_spike_raises_nothing` | Yes |
+| ALM-004 | Limit alarms still raise while the model is unavailable | edge `tests/test_main_loop.py`: `test_limit_alarms_work_without_a_model` | Yes |
+| ALM-005 | An alarm latches until acknowledged, and an acknowledged one ends when its condition clears | edge `tests/test_alarm_engine.py`: `test_unacknowledged_alarm_latches_until_acknowledged`, `test_acknowledged_alarm_stays_until_the_condition_clears`, `test_condition_returning_reopens_a_latched_alarm_but_not_an_ended_one`, `test_technical_alarm_does_not_latch` | Yes |
+| ALM-006 | A patient change never moves an alarm to the new patient | edge `tests/test_alarm_engine.py`: `test_patient_change_never_moves_an_alarm` | Yes |
+| ALM-007 | Unacknowledged alarms survive an edge restart | platform: `test_an_alarm_is_shown_survives_an_edge_crash_and_ends_when_acknowledged`<br>device-os `device_scenarios.py`: `alarms` | Yes |
+| ALM-008 | Stale and rejected vitals each raise a technical alarm | edge `tests/test_alarm_service.py`: `test_vitals_go_stale_and_recover`, `test_three_rejected_messages_in_a_row_raise_an_alarm` | Yes |
+| ALM-009 | Expired, repeated and mismatched acknowledgements are rejected with a reason, and malformed ones are ignored | edge `tests/test_alarm_engine.py`: `test_rejected_acknowledgements_change_nothing`<br>edge `tests/test_alarm_service.py`: `test_invalid_acknowledgement_is_ignored` | Yes |
+| ALM-010 | Acknowledging without signing in is refused and publishes nothing | ui `tests/test_acknowledge.py`: `test_without_a_session_nothing_is_published`<br>device-os `device_scenarios.py`: `alarms` | Yes |
+| ALM-011 | The UI reports monitoring unavailable within 15 s of losing edge, never "no alarms" | ui `tests/test_alarms.py`: `test_silence_for_15_s_makes_monitoring_unavailable_and_keeps_the_alarms`<br>ui `tests/test_page.py`: `test_no_alarms_is_shown_only_while_edge_confirms_it`<br>platform: `test_a_silent_edge_is_never_shown_as_no_alarms` | Yes |
+| ALM-012 | Labels, order, colour and flash rate follow the display rules, and the page always says it is a demo | ui `tests/test_page.py`: `test_alarm_row_says_everything_in_words`, `test_only_unacknowledged_alarms_flash`, `test_page_always_says_it_is_a_demo`<br>ui `tests/test_alarms.py`: `test_order_is_priority_then_unacknowledged_then_oldest` | Partly, see gap 2 |
+| ALM-013 | An unconfirmed acknowledgement never looks acknowledged | ui `tests/test_page.py`: `test_only_edge_can_show_an_alarm_as_acknowledged`, `test_no_confirmation_within_3_s_is_a_failure_and_the_alarm_keeps_flashing` | Yes |
+| ALM-014 | An alarm is on screen within 1 s of the sample that raises it | platform: `test_an_alarm_is_shown_survives_an_edge_crash_and_ends_when_acknowledged` | Yes |
+| ALM-015 | Every alarm event the cloud receives is stored once and cannot be edited, and a gap in the sequence is reported | cloud `tests/integration/test_storage_schema.py`: `test_alarm_events_are_stored_once_and_listed_in_device_order`, `test_alarm_history_cannot_be_changed`<br>platform: `test_alarm_history_survives_a_database_outage` | Partly, see gap 3 |
+| ALM-016 | Losing the cloud does not delay or change a bedside alarm | device-os `cloud_flow.py`: `outage` | Partly, see gap 4 |
+| ALM-017 | No other service account can write an alarm topic | device-os `scripts/test-broker-acl.sh` | Yes |
+| ALM-018 | A hung UI is restarted by its watchdog | ui `tests/test_watchdog.py`: `test_a_hung_dashboard_stops_the_ping`<br>device-os `device_scenarios.py`: `ui_hang` | Yes |
+
+Where the tests are:
+
+- **platform**: `tests/scenarios/test_scenarios.py`, run by `tests/scenarios/run.sh` in the `Candidate stack` job.
+- **device-os**: `tests/e2e/`, run on the booted image by the `QEMU smoke` and `Device to cloud` jobs.
+- **edge, ui, cloud**: in their own repositories, run by their `CI Status` check.
+
+## Gaps
+
+1. **ALM-002:** the tests show that a high score raises the alarm. None counts how many samples that takes. The figures of 4 and 6 were measured by hand on an earlier model.
+2. **ALM-012:** colours and flash rates are set in `clinician_ui/static/style.css` and no test reads them.
+3. **ALM-015:** the cloud keeps the sequence numbers but does not report a gap. Someone has to look for it.
+4. **ALM-016:** the test stops the cloud broker and checks that readings keep reaching the bedside. It raises no alarm during the outage. Alarms do not pass through the cloud, so none is expected to be affected.
+
+There is no alarm sound. It is left out until there is target hardware to design it for.
