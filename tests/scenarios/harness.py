@@ -1,4 +1,4 @@
-"""Stack control and MQTT/HTTP access for the fault scenarios."""
+"""Stack control and MQTT/HTTP access for the scenarios."""
 
 import json
 import os
@@ -8,11 +8,13 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 
 import paho.mqtt.client as mqtt
 
+from contract import VERSION
+
 COMPOSE_FILE = Path(__file__).with_name("docker-compose.yml")
-PIN = Path(__file__).parents[2] / "contracts" / "predictions" / "contract-pin.json"
 MQTT_PORT = int(os.environ.get("SCENARIO_MQTT_PORT", 21883))
 UI = f"http://127.0.0.1:{os.environ.get('SCENARIO_UI_PORT', 28080)}"
 CLOUD_PORT = os.environ.get("SCENARIO_CLOUD_PORT", 28000)
@@ -88,6 +90,20 @@ def start_postgres():
     wait_for("Postgres", lambda: psql("SELECT 1"), 60)
 
 
+def latency_failures(samples, end_to_end_limit_ms=None, inference_limit_ms=None):
+    """Why (prediction, arrival time in epoch ms) samples miss a limit; no samples is a failure too."""
+    failures = [] if samples else ["no predictions"]
+    for prediction, arrived_ms in samples:
+        for what, took_ms, limit_ms in (
+            ("vitals to prediction", arrived_ms - prediction["vitals_timestamp"], end_to_end_limit_ms),
+            ("inference", prediction["model_latency_ms"], inference_limit_ms),
+        ):
+            # A negative delay means the clocks disagree, so the measurement proves nothing.
+            if limit_ms is not None and not 0 <= took_ms < limit_ms:
+                failures.append(f"{what} took {took_ms:.1f} ms, limit {limit_ms} ms")
+    return failures
+
+
 def get(url):
     with urllib.request.urlopen(url, timeout=5) as resp:
         return json.loads(resp.read())
@@ -148,11 +164,19 @@ def wait_for(what, probe, timeout=30.0):
     raise AssertionError(f"timed out after {timeout:.0f} s waiting for {what}; last: {last!r}")
 
 
+class Message(NamedTuple):
+    topic: str
+    payload: bytes
+    arrived_ms: float
+    retained: bool
+
+
 class Bus:
     """The vitals writer unless the real publisher runs, and a record of the bus."""
 
     def __init__(self):
-        self.version = json.loads(PIN.read_text(encoding="utf-8"))["tag"].lstrip("v")
+        self.version = VERSION
+        self.messages = []
         self.vitals = []
         self.predictions = []
         self.status = None
@@ -173,6 +197,7 @@ class Bus:
         self.connected.set()
 
     def _on_message(self, _client, _userdata, msg):
+        self.messages.append(Message(msg.topic, msg.payload, time.time() * 1000, msg.retain))
         if msg.topic == VITALS:
             self.vitals.append(msg.payload)  # raw: some tests send invalid JSON
             return

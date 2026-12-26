@@ -1,5 +1,5 @@
 # Source-build override: builds images from submodule source instead of pulling
-# from GHCR. Used for local development and by the "Candidate stack" CI job.
+# from GHCR. Used for local development and by the "E2E tests" CI job.
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build

@@ -29,7 +29,7 @@ Checked on 2026-12-25 against edge-analytics v2.10.0, clinician-ui v3.7.0, telem
 
 Where the tests are:
 
-- **platform**: scenarios in plain language in `tests/scenarios/features/whole_system.feature`, run by `tests/scenarios/run.sh` in the `Candidate stack` job.
+- **platform**: scenarios in plain language in `tests/scenarios/features/whole_system.feature`, run by `tests/scenarios/run.sh` in the `E2E tests` job. These are the system-level tests.
 - **device-os**: `tests/e2e/`, run on the booted image by the `QEMU smoke` and `Device to cloud` jobs.
 - **edge, ui, cloud**: in their own repositories, run by their `CI Status` check.
 

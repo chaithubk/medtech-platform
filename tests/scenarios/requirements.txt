@@ -1,3 +1,4 @@
+jsonschema==4.23.0
 paho-mqtt==2.1.0
 pytest-bdd==8.1.0
 pytest==8.3.4

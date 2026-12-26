@@ -12,11 +12,13 @@ no image for a pre-release, and an `-rc` tag would break their next version calc
 
 1. Open a draft PR that points the submodules at the candidate commits. Set `CLOUD_REF` in
    [`tests/scenarios/cloud-ref.env`](../tests/scenarios/cloud-ref.env) if cloud changed.
-2. The **Candidate stack** CI job builds those commits and runs `tests/integration_test.py`,
-   then `tests/scenarios/`: start-up, recovery and upgrade faults, and the behaviour users
+2. The **E2E tests** CI job builds those commits and runs the `@smoke` scenarios
+   ([`features/shipped_stack.feature`](../tests/scenarios/features/shipped_stack.feature))
+   on the shipped compose file, then the other scenarios: start-up, recovery and upgrade faults, and the behaviour users
    see, written as Given/When/Then in
    [`features/whole_system.feature`](../tests/scenarios/features/whole_system.feature).
-   Locally: `tests/scenarios/run.sh`.
+   Locally: `tests/scenarios/smoke.sh` on a running stack, and `tests/scenarios/run.sh`.
+   The `@smoke` scenarios also run on the released images: in every PR (**Release verification**) and after a release.
 3. If a service needs a fix, merge it there, move the submodule and let CI run again.
 4. When CI is green, release each changed service from the tested commit: its `main` must
    still point at that commit. Then bump the image tags in the same PR and merge it.
@@ -43,13 +45,13 @@ The CD sync workflow (Step 1 below) handles the transition from `:latest` to a p
 What it does:
 - Queries the GitHub Releases API for each service repo.
 - Compares the latest published release tag against what is currently pinned in `docker-compose.yml`.
-- Opens **one** PR that bumps every out-of-date service together, so the whole stack is smoke-tested at the new versions:
+- Opens **one** PR that bumps every out-of-date service together, so the whole stack is verified at the new versions:
 
   ```
   chore(cd): bump images — vitals-publisher v3.0.0, edge-analytics v3.0.0
   ```
 
-  The PR updates the image lines in `docker-compose.yml` and triggers the CI smoke-test suite automatically.
+  The PR updates the image lines in `docker-compose.yml` and triggers **Release verification** automatically.
 - If a new release's image is not in GHCR yet, no PR is opened; the next run retries, so the stack is never half-bumped.
 
 4. Review and **merge the bump PR** once CI is green.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the candidate services from source and run the fault scenarios against them.
 #   tests/scenarios/run.sh [pytest args]
+# The @smoke scenarios need the shipped stack instead: see smoke.sh.
 # SCENARIO_LOG_DIR keeps the service logs and junit.xml (default: scenario-logs).
 # SCENARIO_NO_BUILD=1 reuses the images from the last run.
 set -euo pipefail
@@ -30,4 +31,4 @@ trap cleanup EXIT
 
 "${COMPOSE[@]}" down --volumes --timeout 5 >/dev/null 2>&1 || true
 [[ -n "${SCENARIO_NO_BUILD:-}" ]] || "${COMPOSE[@]}" build
-python3 -m pytest "$HERE" -v -p no:cacheprovider --junitxml "$LOG_DIR/junit.xml" "$@"
+python3 -m pytest "$HERE" -m "not smoke" -v -p no:cacheprovider --junitxml "$LOG_DIR/junit.xml" "$@"

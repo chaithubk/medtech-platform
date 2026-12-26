@@ -484,12 +484,12 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Job 4: Smoke-test the published platform image end-to-end.
+  # Job 4: Verify the published platform image end-to-end.
   # Pulls the GHCR image, starts the full stack via the bundled compose file,
   # and verifies the complete vitals → sepsis prediction MQTT flow.
   # ─────────────────────────────────────────────────────────────────────────────
-  smoke-test-image:
-    name: Smoke-test published platform image
+  release-verification:
+    name: Release verification (published image)
     runs-on: ubuntu-latest
     needs: [publish-image, release]   # release needed for new_version output
     if: ${{ !inputs.prerelease }}
@@ -507,7 +507,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.new_version }}
 
-      - name: Run smoke tests against GHCR image
+      - name: Verify the GHCR image
         uses: ./.github/actions/smoke-test
         with:
           image: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.release.outputs.new_version }}

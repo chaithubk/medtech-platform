@@ -61,11 +61,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Check Python test file syntax
-        run: python3 -m py_compile tests/integration_test.py
+      - name: Install test dependencies
+        run: pip install -r tests/scenarios/requirements.txt
 
-      - name: Latency check fails outside its limits
-        run: pip install pytest && pytest tests/test_latency_check.py -q
+      - name: Scenarios load
+        run: pytest tests/scenarios --collect-only -q
+
+      - name: Latency check and schema download
+        run: pytest tests/scenarios/test_latency_check.py tests/scenarios/test_contract.py -q
 
       - name: Validate compose override merges cleanly
         run: |
@@ -101,9 +104,9 @@ jobs:
           trivyignores: .trivyignore
           format: table
 
-  # ── Smoke-test ───────────────────────────────────────────────────────────────
-  smoke-test:
-    name: Smoke-test platform stack
+  # ── Release verification ─────────────────────────────────────────────────────────────
+  release-verification:
+    name: Release verification
     runs-on: ubuntu-latest
     needs: [lint, test]
     timeout-minutes: 15
@@ -135,16 +138,16 @@ jobs:
 
       # registry-token is intentionally omitted — the runner is already
       # authenticated from the Login step above.
-      - name: Run smoke tests
+      - name: Verify the released images
         uses: ./.github/actions/smoke-test
         with:
           image: medtech-platform:ci
 
-  # ── Candidate stack ─────────────────────────────────────────────────────────
+  # ── E2E tests ────────────────────────────────────────────────────────────
   # Tests the service commits the submodules point at, built from source, so a
   # milestone candidate is proven before any service is released (docs/releasing.md).
-  candidate-stack:
-    name: Candidate stack
+  e2e-tests:
+    name: E2E tests
     runs-on: ubuntu-latest
     needs: [lint, test]
     timeout-minutes: 30
@@ -161,13 +164,19 @@ jobs:
           python-version: '3.11'
 
       - name: Install test dependencies
-        run: pip install -r tests/requirements.txt -r tests/scenarios/requirements.txt
+        run: pip install -r tests/scenarios/requirements.txt
+
+      - name: Cache the contract schemas
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-schemas-${{ hashFiles('contracts/contract-pin.json') }}
 
       - name: Start the platform stack from source
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
-      - name: Integration tests
-        run: python3 tests/integration_test.py
+      - name: Shipped stack scenarios
+        run: tests/scenarios/smoke.sh
 
       - name: Platform logs on failure
         if: failure()
@@ -239,7 +248,7 @@ jobs:
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, smoke-test, candidate-stack, contract-labels, contract-pins]
+    needs: [lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
