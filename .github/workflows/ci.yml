@@ -104,9 +104,9 @@ jobs:
           trivyignores: .trivyignore
           format: table
 
-  # ── Smoke-test ───────────────────────────────────────────────────────────────
-  smoke-test:
-    name: Smoke-test platform stack
+  # ── Release verification ─────────────────────────────────────────────────────────────
+  release-verification:
+    name: Release verification
     runs-on: ubuntu-latest
     needs: [lint, test]
     timeout-minutes: 15
@@ -138,16 +138,16 @@ jobs:
 
       # registry-token is intentionally omitted — the runner is already
       # authenticated from the Login step above.
-      - name: Run smoke tests
+      - name: Verify the released images
         uses: ./.github/actions/smoke-test
         with:
           image: medtech-platform:ci
 
-  # ── Candidate stack ─────────────────────────────────────────────────────────
+  # ── E2E tests ────────────────────────────────────────────────────────────
   # Tests the service commits the submodules point at, built from source, so a
   # milestone candidate is proven before any service is released (docs/releasing.md).
-  candidate-stack:
-    name: Candidate stack
+  e2e-tests:
+    name: E2E tests
     runs-on: ubuntu-latest
     needs: [lint, test]
     timeout-minutes: 30
@@ -248,7 +248,7 @@ jobs:
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, smoke-test, candidate-stack, contract-labels, contract-pins]
+    needs: [lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}

@@ -112,14 +112,14 @@ Without this platform, each service team would test only in isolation. The platf
 
 ### FR-002: Integration Test Suite
 
-The `@smoke` scenarios in `tests/scenarios/features/shipped_stack.feature` MUST run on the shipped `docker-compose.yml`: on the released images in every PR and after a platform release, and on images built from the submodules in the `Candidate stack` job. They MUST validate:
+The `@smoke` scenarios in `tests/scenarios/features/shipped_stack.feature` MUST run on the shipped `docker-compose.yml`: on the released images in every PR and after a platform release (`Release verification`), and on images built from the submodules in the `E2E tests` job. They MUST validate:
 1. MQTT broker reachability
 2. Every message on `medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/predictions/status` and `medtech/alarms/state` against its schema, downloaded from `medtech-telemetry-contract` at the pinned commit
 3. End-to-end latency from vitals publish to prediction publish < 500 ms, and inference < 100 ms
 4. No service rejects the vitals or reports them stale
 5. The bedside screen shows the patient with a risk, and no alarms for a healthy patient
 
-The scenarios in `tests/scenarios/features/whole_system.feature` and the fault tests in `tests/scenarios/test_scenarios.py` MUST run on services built from the submodules, together with the cloud API.
+The scenarios in `tests/scenarios/features/whole_system.feature` and the fault tests in `tests/scenarios/test_scenarios.py` MUST run on services built from the submodules, together with the cloud API, in the `E2E tests` job. These are the system-level tests.
 
 ### FR-003: Contract Parity CI Check
 
@@ -179,7 +179,7 @@ These standards and guidance documents are learning references. The concepts are
 | Contract drift across service submodules undetected | Medium | High (parse failures in production) | `contract-check` CI job with mandatory pass gate |
 | Integration tests check only happy path | Medium | Medium (latent defects in edge cases) | Test matrix includes `sepsis_onset` and `critical` scenarios |
 | `cd-sync-images.yml` creates duplicate PRs | Low | Low (noise) | Idempotent branch naming + open PR check |
-| `docker compose up` broken on developer workstation | Medium | Medium (lost developer productivity) | `README.md` quick-start tested in CI smoke job |
+| `docker compose up` broken on developer workstation | Medium | Medium (lost developer productivity) | `README.md` quick-start tested in the `Release verification` job |
 
 ---
 

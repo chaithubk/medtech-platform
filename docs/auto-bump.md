@@ -11,7 +11,7 @@ flowchart TD
     E --> F[Consumer Release workflow publishes a GitHub Release and GHCR image]
     F --> G[cd-sync-images detects the new release]
     G --> H[One cd/bump PR for all services with new releases]
-    H --> I[CI Status and smoke test]
+    H --> I[CI Status and Release verification]
     I --> J[Bump PR merged]
     J --> K[Submodule bump PR once all images are current]
 ```
