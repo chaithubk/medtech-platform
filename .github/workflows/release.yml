@@ -290,6 +290,7 @@ jobs:
             printf -- '| **edge-analytics**   | `ghcr.io/%s/medtech-edge-analytics:%s` |\n'   "$OWNER" "$EA_VER"
             printf -- '| **clinician-ui**     | `ghcr.io/%s/medtech-clinician-ui:%s` |\n'     "$OWNER" "$CU_VER"
             printf -- '\n> Pull and run: `docker compose pull && docker compose up`\n\n'
+            printf -- '> Alarms are visual only, with no sound. Educational demo, not for clinical use.\n\n'
             printf -- '---\n\n'
           } >> "$changelog_file"
 
