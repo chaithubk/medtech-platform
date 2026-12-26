@@ -39,8 +39,9 @@ These rules apply to every branch, commit, PR description and review comment in 
 
 ```bash
 docker compose -f docker-compose.yml config --quiet
-python3 -m py_compile tests/integration_test.py
-docker compose up -d && python3 tests/integration_test.py
+pip install -r tests/scenarios/requirements.txt
+docker compose up -d && tests/scenarios/smoke.sh   # @smoke scenarios on the shipped stack
+tests/scenarios/run.sh                             # all other scenarios, built from the submodules
 ```
 
 ## Repo notes

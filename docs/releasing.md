@@ -12,11 +12,13 @@ no image for a pre-release, and an `-rc` tag would break their next version calc
 
 1. Open a draft PR that points the submodules at the candidate commits. Set `CLOUD_REF` in
    [`tests/scenarios/cloud-ref.env`](../tests/scenarios/cloud-ref.env) if cloud changed.
-2. The **Candidate stack** CI job builds those commits and runs `tests/integration_test.py`,
-   then `tests/scenarios/`: start-up, recovery and upgrade faults, and the behaviour users
+2. The **Candidate stack** CI job builds those commits and runs the `@smoke` scenarios
+   ([`features/shipped_stack.feature`](../tests/scenarios/features/shipped_stack.feature))
+   on the shipped compose file, then the other scenarios: start-up, recovery and upgrade faults, and the behaviour users
    see, written as Given/When/Then in
    [`features/whole_system.feature`](../tests/scenarios/features/whole_system.feature).
-   Locally: `tests/scenarios/run.sh`.
+   Locally: `tests/scenarios/smoke.sh` on a running stack, and `tests/scenarios/run.sh`.
+   The `@smoke` scenarios also run on the released images, in every PR and after a release.
 3. If a service needs a fix, merge it there, move the submodule and let CI run again.
 4. When CI is green, release each changed service from the tested commit: its `main` must
    still point at that commit. Then bump the image tags in the same PR and merge it.

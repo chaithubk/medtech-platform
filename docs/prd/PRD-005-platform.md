@@ -81,11 +81,9 @@ Without this platform, each service team would test only in isolation. The platf
 
 - Docker Compose orchestration (`docker-compose.yml`, `docker-compose.build.yml`)
 - Pinned GHCR image tags for all services (managed by CD pipeline)
-- Integration test suite (`tests/integration_test.py`) validating:
-  - MQTT vitals publication
-  - MQTT prediction publication
-  - All required contract fields present and typed correctly
-  - End-to-end latency within SLA
+- Integration tests written as Given/When/Then scenarios (`tests/scenarios/`):
+  - `@smoke` scenarios on the shipped compose file and images: message flow, contracts, latency
+  - Whole-system scenarios and fault tests on services built from source, including the cloud
 - CI workflow (`ci.yml`) with:
   - Contract version parity check across service submodules
   - Integration test execution
@@ -114,13 +112,14 @@ Without this platform, each service team would test only in isolation. The platf
 
 ### FR-002: Integration Test Suite
 
-`tests/integration_test.py` MUST validate:
+The `@smoke` scenarios in `tests/scenarios/features/shipped_stack.feature` MUST run on the shipped `docker-compose.yml`: on the released images in every PR and after a platform release, and on images built from the submodules in the `Candidate stack` job. They MUST validate:
 1. MQTT broker reachability
-2. Vitals payload receipt on `medtech/vitals/latest`
-3. Presence of all required vitals fields: `timestamp`, `hr`, `bp_sys`, `bp_dia`, `o2_sat`, `temperature`, `quality`, `source`
-4. Prediction payload receipt on `medtech/predictions/sepsis`
-5. Presence of all required prediction fields: `timestamp`, `risk_score`, `risk_level`, `confidence`, `model_latency_ms`
-6. End-to-end latency from vitals publish to prediction publish < 500 ms
+2. Every message on `medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/predictions/status` and `medtech/alarms/state` against its pinned contract schema
+3. End-to-end latency from vitals publish to prediction publish < 500 ms, and inference < 100 ms
+4. No service rejects the vitals or reports them stale
+5. The bedside screen shows the patient with a risk, and no alarms for a healthy patient
+
+The scenarios in `tests/scenarios/features/whole_system.feature` and the fault tests in `tests/scenarios/test_scenarios.py` MUST run on services built from the submodules, together with the cloud API.
 
 ### FR-003: Contract Parity CI Check
 

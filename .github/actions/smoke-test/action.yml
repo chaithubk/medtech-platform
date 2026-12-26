@@ -4,11 +4,8 @@ description: >
   Pulls the platform image, starts it in config-carrier mode (entrypoint "config"
   subcommand) to validate the bundled compose file and keep the container alive for
   docker cp, then starts the full service stack on the host runner
-  (vitals-publisher → edge-analytics → clinician-ui) and verifies the complete
-  MQTT data flow:
-    medtech/vitals/latest  (published by vitals-publisher)
-    medtech/predictions/sepsis  (published by edge-analytics after buffering vitals)
-  Also runs the Python integration test suite for field-level validation.
+  (vitals-publisher → edge-analytics → clinician-ui) and runs the @smoke scenarios
+  against it (tests/scenarios/features/shipped_stack.feature).
 
 inputs:
   image:
@@ -91,76 +88,20 @@ runs:
           'until [ "$(docker inspect --format={{.State.Health.Status}} vitals-publisher 2>/dev/null)" = "healthy" ]; do sleep 2; done'
         echo "✅ vitals-publisher healthy"
 
-    # ── 8. Verify MQTT vitals flow ─────────────────────────────────────────────
-    - name: Verify vitals flow (medtech/vitals/latest)
+    # ── 8. Run the @smoke scenarios against the running stack ─────────────────
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install test dependencies
       shell: bash
-      run: |
-        docker run --rm \
-          --network medtech-platform_medtech-network \
-          --entrypoint mosquitto_sub eclipse-mosquitto:2 \
-          -h vitals-publisher -p 1883 \
-          -t 'medtech/vitals/latest' -C 1 -W 25
-        echo "✅ Vitals message received on medtech/vitals/latest"
+      run: pip install -r tests/scenarios/requirements.txt
 
-    # ── 9. Verify sepsis predictions flow ──────────────────────────────────────
-    #    edge-analytics buffers several vitals readings before scoring, so allow
-    #    up to 60 s for the first prediction to appear.
-    - name: Verify predictions flow (medtech/predictions/sepsis)
+    - name: Shipped stack scenarios
       shell: bash
-      run: |
-        docker run --rm \
-          --network medtech-platform_medtech-network \
-          --entrypoint mosquitto_sub eclipse-mosquitto:2 \
-          -h vitals-publisher -p 1883 \
-          -t 'medtech/predictions/sepsis' -C 1 -W 60
-        echo "✅ Sepsis prediction received on medtech/predictions/sepsis"
+      run: tests/scenarios/smoke.sh
 
-    # ── 10. Verify clinician-ui consumed MQTT and updated its UI model ────────
-    - name: Verify clinician-ui vitals ingestion and UIModel update logs
-      shell: bash
-      run: |
-        echo "Waiting for clinician-ui logs that confirm MQTT -> parser -> UIModel flow..."
-        # Grep a captured copy, not a live pipe: under `set -o pipefail`, `grep -q`
-        # exits on first match, docker logs gets SIGPIPE and the pipeline reports
-        # failure even though the line was found (flaky once logs grow).
-        wait_for_log() {
-          local pattern="$1" logs
-          for _ in $(seq 1 30); do
-            logs=$(docker logs clinician-ui 2>&1 || true)
-            if grep -q -- "$pattern" <<<"$logs"; then return 0; fi
-            sleep 2
-          done
-          return 1
-        }
-        wait_for_log "UIModel: vitals applied to data model" || { echo "::error::UIModel vitals log not seen"; exit 1; }
-        wait_for_log "UI model updated" || { echo "::error::UI model updated log not seen"; exit 1; }
-
-        logs=$(docker logs clinician-ui 2>&1 || true)
-
-        # Ensure the expected topic is being consumed end-to-end.
-        if ! grep -q "Payload received on 'medtech/vitals/latest'" <<<"$logs"; then
-          echo "::error::clinician-ui did not log payload ingestion from medtech/vitals/latest"
-          exit 1
-        fi
-
-        # Guard against silent parse failures that would prevent model updates.
-        if grep -q "Failed to parse vital payload" <<<"$logs"; then
-          echo "::error::clinician-ui encountered payload parse failures"
-          exit 1
-        fi
-
-        echo "✅ clinician-ui consumed vitals MQTT messages and updated UIModel"
-
-    # ── 11. Python integration tests (JSON structure + value-range checks) ──────
-    - name: Install Python test dependencies
-      shell: bash
-      run: pip3 install paho-mqtt --quiet
-
-    - name: Run Python integration test suite
-      shell: bash
-      run: python3 tests/integration_test.py
-
-    # ── 12. Dump logs on failure ───────────────────────────────────────────────
+    # ── 9. Dump logs on failure ───────────────────────────────────────────────
     - name: Dump logs on failure
       if: ${{ failure() }}
       shell: bash
@@ -172,7 +113,7 @@ runs:
         COMPOSE_PROJECT_NAME=medtech-platform \
           docker compose logs --no-color 2>&1 || true
 
-    # ── 13. Tear down — always, even on failure ────────────────────────────────
+    # ── 10. Tear down — always, even on failure ────────────────────────────────
     - name: Tear down
       if: ${{ always() }}
       shell: bash

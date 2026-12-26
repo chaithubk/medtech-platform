@@ -61,11 +61,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Check Python test file syntax
-        run: python3 -m py_compile tests/integration_test.py
+      - name: Install test dependencies
+        run: pip install -r tests/scenarios/requirements.txt
+
+      - name: Scenarios load
+        run: pytest tests/scenarios --collect-only -q
 
       - name: Latency check fails outside its limits
-        run: pip install pytest && pytest tests/test_latency_check.py -q
+        run: pytest tests/scenarios/test_latency_check.py -q
 
       - name: Validate compose override merges cleanly
         run: |
@@ -161,13 +164,13 @@ jobs:
           python-version: '3.11'
 
       - name: Install test dependencies
-        run: pip install -r tests/requirements.txt -r tests/scenarios/requirements.txt
+        run: pip install -r tests/scenarios/requirements.txt
 
       - name: Start the platform stack from source
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
-      - name: Integration tests
-        run: python3 tests/integration_test.py
+      - name: Shipped stack scenarios
+        run: tests/scenarios/smoke.sh
 
       - name: Platform logs on failure
         if: failure()
