@@ -21,10 +21,21 @@ MAX_END_TO_END_MS = 500
 MAX_INFERENCE_MS = 100
 LATENCY_SAMPLES = 3
 
+MQTT_CLIENT_IMAGE = "eclipse-mosquitto:2"
+# 2.5 x PUBLISH_INTERVAL_S (10 s), so one missed reading does not fail a check.
+VITALS_WAIT_S = 25
+
 
 class MQTTTester:
     """Test MQTT communication between services."""
-    
+
+    @staticmethod
+    def ensure_client_image() -> None:
+        """Pull the client image up front, so no check's timeout has to cover the download."""
+        if subprocess.run(["docker", "image", "inspect", MQTT_CLIENT_IMAGE], capture_output=True).returncode == 0:
+            return
+        subprocess.run(["docker", "pull", "--quiet", MQTT_CLIENT_IMAGE], check=True, timeout=180)
+
     @staticmethod
     def subscribe_topic(topic: str, timeout_sec: int = 5) -> Optional[str]:
         """Subscribe to MQTT topic and get first message."""
@@ -33,7 +44,7 @@ class MQTTTester:
                 "docker", "run", "--rm",
                 "--network", "medtech-platform_medtech-network",
                 "--entrypoint", "mosquitto_sub",
-                "eclipse-mosquitto:2",
+                MQTT_CLIENT_IMAGE,
                 "-h", "vitals-publisher",
                 "-p", "1883",
                 "-t", topic,
@@ -66,7 +77,7 @@ class MQTTTester:
                 "docker", "run", "--rm",
                 "--network", "medtech-platform_medtech-network",
                 "--entrypoint", "mosquitto_sub",
-                "eclipse-mosquitto:2",
+                MQTT_CLIENT_IMAGE,
                 "-h", "vitals-publisher",
                 "-t", topic,
                 "-C", str(count),
@@ -127,7 +138,7 @@ def test_vitals_flow():
     # Wait for vitals to be published
     time.sleep(10)
     
-    vital_data = MQTTTester.subscribe_topic("medtech/vitals/latest", timeout_sec=10)
+    vital_data = MQTTTester.subscribe_topic("medtech/vitals/latest", timeout_sec=VITALS_WAIT_S)
     
     if not vital_data:
         print("❌ FAILED: No vital data received")
@@ -386,7 +397,7 @@ def test_contract_alignment():
     print("\n🤝 Test: Vitals contract alignment across services")
     print("-" * 50)
 
-    vital_data = MQTTTester.subscribe_topic("medtech/vitals/latest", timeout_sec=10)
+    vital_data = MQTTTester.subscribe_topic("medtech/vitals/latest", timeout_sec=VITALS_WAIT_S)
     version = json.loads(vital_data).get("version") if vital_data else None
     if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         print(f"❌ FAILED: published vitals lack a SemVer 'version': {version!r}")
@@ -412,6 +423,12 @@ def main():
     print("MedTech Integration Test Suite")
     print("=" * 50)
     
+    try:
+        MQTTTester.ensure_client_image()
+    except (subprocess.SubprocessError, OSError) as e:
+        print(f"❌ FAILED: cannot pull {MQTT_CLIENT_IMAGE}: {e}")
+        return 1
+
     tests = [
         test_vitals_flow,
         test_analytics_flow,
