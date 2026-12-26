@@ -2,9 +2,9 @@
 
 Which test shows that each alarm requirement holds, and what no test shows yet.
 
-Educational demo on synthetic data, not for clinical use. The limits and times are project choices, and no conformity with an alarm standard is claimed. The rules are described in edge-analytics `docs/alert-debouncing-logic.md`.
+Educational demo on synthetic data, not for clinical use. It is inspired by IEC 60601-1-8 and not compliant with it. The limits and times are project choices. The rules are described in edge-analytics `docs/alert-debouncing-logic.md`.
 
-Checked on 2026-12-25 against edge-analytics v2.10.0, clinician-ui v3.7.0, telemetry-cloud v3.0.0 and device-os dc7dcad. Update a row when its test is renamed or its requirement changes.
+Checked on 2026-12-25 against edge-analytics v2.10.0, clinician-ui v3.7.0, telemetry-cloud v3.0.0 and device-os dc7dcad. Update a row when its test is renamed or its requirement changes. ALM-019 to ALM-022 need contract v3.2.0 and the service releases that pin it.
 
 | ID | Requirement | Tests | Covered |
 |---|---|---|---|
@@ -26,12 +26,27 @@ Checked on 2026-12-25 against edge-analytics v2.10.0, clinician-ui v3.7.0, telem
 | ALM-016 | Losing the cloud does not delay or change a bedside alarm | device-os `cloud_flow.py`: `outage` | Partly, see gap 3 |
 | ALM-017 | No other service account can write an alarm topic | device-os `scripts/test-broker-acl.sh` | Yes |
 | ALM-018 | A hung UI is restarted by its watchdog | ui `tests/test_watchdog.py`: `test_a_hung_dashboard_stops_the_ping`<br>device-os `device_scenarios.py`: `ui_hang` | Yes |
+| ALM-019 | A stopped heart or stopped breathing raises HIGH alarms on the second sample | platform: *A stopped heart raises HIGH alarms*<br>edge `tests/test_main_loop.py`: `test_a_stopped_heart_raises_high_alarms_and_no_risk_score`<br>contract `tests/test_vitals_limits.py`: `test_a_cardiac_arrest_is_a_valid_message` | Yes |
+| ALM-020 | An impossible reading raises a technical alarm and no patient alarm | platform: *A broken sensor is not mistaken for a stopped heart* | Yes |
+| ALM-021 | An acknowledged alarm alerts again when the patient gets clearly worse, also after an edge restart, but not for one bad sample | platform: *An acknowledged alarm alerts again when the patient gets worse*<br>edge `tests/test_alarm_engine.py`: `test_acknowledged_alarm_alerts_again_when_clearly_worse`, `test_restart_compares_an_acknowledged_alarm_with_its_limit` | Yes |
+| ALM-022 | No sepsis risk is shown for vitals the model was not developed for | platform: *A stopped heart raises HIGH alarms*<br>edge `tests/test_main_loop.py`: `test_a_stopped_heart_raises_high_alarms_and_no_risk_score` | Yes |
 
 Where the tests are:
 
 - **platform**: scenarios in plain language in `tests/scenarios/features/whole_system.feature`, run by `tests/scenarios/run.sh` in the `E2E tests` job. These are the system-level tests.
 - **device-os**: `tests/e2e/`, run on the booted image by the `QEMU smoke` and `Device to cloud` jobs.
 - **edge, ui, cloud**: in their own repositories, run by their `CI Status` check.
+
+## Hazards
+
+| ID | Hazard | Cause | Control | What remains |
+|---|---|---|---|---|
+| HAZ-001 | A cardiac arrest raises no HIGH alarm. Staff saw `VITALS_STALE` (MEDIUM), then `VITALS_REJECTED` (LOW) | Up to contract v3.1.0 the limits described a living patient, so a heart rate of 0 made every service reject the message | ALM-019. Contract v3.2.0 accepts 0 as a measurement | The alarm needs 2 samples, so it comes up to 20 s after the heart stops at one sample every 10 s |
+| HAZ-002 | A patient gets worse behind an acknowledged alarm and nobody is alerted. SpO2 acknowledged at 89% could fall to 31% in silence | Acknowledging had no limit | ALM-021. Each rule in edge `src/alarms/rules.json` has a `worse_by` distance, and a fall to 0 always counts | A slow fall smaller than `worse_by`, such as 89% to 85%, stays quiet. There is no reminder after a time |
+| HAZ-003 | A faulty sensor looks like an arrest, or an arrest like a faulty sensor | One number carries both | ALM-020. 0 means that a working sensor finds nothing, an impossible value is rejected, and a disconnected sensor sends nothing | A source that wrongly sends 0 for a loose sensor causes a false HIGH alarm. This is chosen over a missed arrest |
+| HAZ-004 | A sepsis score in the normal range reassures staff during an arrest | The model never saw such a patient | ALM-022. Edge withdraws the score and reports `degraded` | The score goes on the third sample, because edge scores the median of 5 |
+
+A message cannot say that one sensor is disconnected while the others work. The whole sample is withheld, and staff see only `VITALS_STALE`. Fixing that needs a breaking contract change.
 
 ## Note on ALM-002
 
