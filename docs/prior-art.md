@@ -2,7 +2,7 @@
 
 Moved from the root README.
 
-This is an educational, illustrative platform with synthetic data only. It assembles published practice and does not claim clinical validity. Thresholds, risk bands and model constants are demo values.
+This is an educational, illustrative platform. It runs on synthetic vitals only, and its sepsis model is trained offline on public, de-identified patient records. It assembles published practice and does not claim clinical validity. Thresholds, risk bands and model constants are demo values.
 
 - **Shared message formats and copying them into other repos:** versioned JSON Schemas with breaking-change checks ([Buf breaking](https://buf.build/docs/breaking/)), copies checked against an exact checksum ([OpenSSF Scorecard](https://github.com/ossf/scorecard/blob/main/docs/checks.md)), release notices via [repository_dispatch](https://github.com/peter-evans/repository-dispatch/blob/v2.1.0/README.md), machine-readable async APIs ([AsyncAPI](https://github.com/asyncapi/spec)).
 - **Automated checks before merging:** [required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), a [single aggregate check](https://jakewharton.com/fan-in-to-a-single-required-github-action/), [pytest-cov](https://pytest-cov.readthedocs.io/en/latest/config.html) and [Bandit](https://bandit.readthedocs.io/en/1.7.8/man/bandit.html) gates.

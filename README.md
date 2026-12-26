@@ -1,6 +1,6 @@
 # MedTech Integration Platform
 
-> Educational project for learning and practising systems engineering, built on public standards with synthetic data only. Not a clinical device.
+> Educational project for learning and practising systems engineering, built on public standards. All vitals in the running system are synthetic. The sepsis model is trained offline on [public, de-identified patient records](https://github.com/chaithubk/medtech-edge-analytics/blob/main/docs/real-patient-evaluation.md). Not a clinical device.
 
 Runs the whole sepsis-detection demo as one stack: simulated vitals, an edge model that scores sepsis risk, and a clinician dashboard. It also holds the end-to-end tests.
 

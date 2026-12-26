@@ -2,7 +2,7 @@
 
 This directory contains the **Product Requirement Documents (PRDs)** and **Architecture Decision Records (ADRs)** for the MedTech Sepsis Detection Platform.
 
-> **Zero PHI Declaration:** All data across this platform is fully synthetic (Synthea-modeled profiles). No real patient data, PHI, or PII is used anywhere. This is an educational R&D prototype.
+> **Zero PHI Declaration:** All vitals sent, stored or shown by this platform are synthetic (Synthea-modeled profiles). The sepsis model is trained and evaluated offline on [public, de-identified patient records](https://github.com/chaithubk/medtech-edge-analytics/blob/main/docs/real-patient-evaluation.md), which never enter a repository, an image or MQTT. No PHI or PII is used. This is an educational R&D prototype.
 
 ---
 
