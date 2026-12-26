@@ -26,6 +26,13 @@ from harness import (
 scenarios("features/whole_system.feature")
 
 LOW_OXYGEN = "Oxygen level low"
+STOPPED = {"hr": 0, "respiratory_rate": 0, "o2_sat": 0, "bp_sys": 0, "bp_dia": 0}
+STOPPED_ALARMS = {
+    "HR_LOW": "Heart rate low",
+    "RR_LOW": "Breathing rate low",
+    "SPO2_LOW": LOW_OXYGEN,
+    "BP_SYS_LOW": "Blood pressure low",
+}
 _numbers = itertools.count(1)
 
 
@@ -145,6 +152,66 @@ def raised_within(samples_to_alarm, limit):
     assert samples_to_alarm <= limit
 
 
+# ── A stopped heart and a broken sensor ──────────────────────────────────────
+@when("the patient's heart and breathing stop")
+def heart_stops(bus, patient):
+    # Two samples raise the alarms. After three of five, edge no longer scores the patient.
+    for _ in range(3):
+        bus.send(patient, **STOPPED)
+
+
+@then("the bedside screen shows HIGH alarms for heart, breathing, oxygen and blood pressure")
+def arrest_alarms(patient):
+    expected = {(label, "HIGH", "ACTIVE_UNACKED") for label in STOPPED_ALARMS.values()}
+
+    def shown():
+        items = ui_state()["alarms"]["items"]
+        return {(a["label"], a["priority"], a["state"]) for a in items if a["patient_id"] == patient}
+
+    wait_for("the arrest alarms", lambda: shown() == expected, 5)
+
+
+@then("the bedside screen shows a heart rate of 0 and no sepsis risk")
+def zero_without_risk(patient):
+    state = wait_for("no risk", lambda: (s := ui_shows(patient)) and not s["prediction"]["available"] and s, 5)
+    assert (state["vitals"]["hr"], state["prediction"]["reason"]) == ("0", "Model degraded")
+
+
+@then("the cloud history has the same alarms")
+def arrest_in_cloud(patient):
+    expected = {("RAISED", condition, "HIGH") for condition in STOPPED_ALARMS}
+    wait_for(
+        "the arrest in the cloud",
+        lambda: {(e["event"], e["condition"], e["priority"]) for e in cloud_events(patient)} == expected,
+    )
+
+
+@when("the heart beats again")
+def heart_beats(bus, patient):
+    bus.score(patient)
+
+
+@then("the bedside screen shows the sepsis risk again")
+def risk_again(patient):
+    wait_for("the risk", lambda: ui_shows(patient)["prediction"]["available"])
+
+
+@when("the sensor sends impossible heart rates")
+def broken_sensor(bus, patient, request):
+    request.addfinalizer(lambda: bus.score(patient))  # ends the technical alarm
+    for _ in range(3):
+        bus.send(patient, hr=-1)
+
+
+@then("the bedside screen shows a technical alarm and no patient alarm")
+def technical_alarm_only(patient):
+    def technical():
+        return [a["label"] for a in ui_state()["alarms"]["items"] if a["technical"]]
+
+    wait_for("the technical alarm", lambda: "Vitals cannot be read" in technical(), 5)
+    assert alarms_on_screen(patient) == {}
+
+
 # ── Keeping and ending alarms ────────────────────────────────────────────────
 @given("a patient with a low oxygen alarm", target_fixture="alarm")
 def low_oxygen_alarm(bus, patient):
@@ -154,6 +221,40 @@ def low_oxygen_alarm(bus, patient):
     wait_for("the alarm on screen within 1 s", lambda: alarms_on_screen(patient), 1.0)
     assert alarms_on_screen(patient) == {LOW_OXYGEN: "ACTIVE_UNACKED"}
     return bus.alarms_of(patient)["SPO2_LOW"]
+
+
+@given("a nurse has acknowledged the alarm")
+def alarm_acknowledged(patient, alarm):
+    acknowledge_signed_in(alarm)
+    wait_for("the acknowledgement", lambda: alarms_on_screen(patient) == {LOW_OXYGEN: "ACTIVE_ACKED"})
+
+
+@when("the oxygen level stays the same")
+def oxygen_same(bus, patient):
+    bus.score(patient, o2_sat=84.0)
+
+
+@then("the alarm stays acknowledged")
+def still_acknowledged(patient):
+    assert alarms_on_screen(patient) == {LOW_OXYGEN: "ACTIVE_ACKED"}
+
+
+@when("the oxygen level falls to 31%")
+def oxygen_falls(bus, patient):
+    for _ in range(2):
+        bus.send(patient, o2_sat=31.0)
+
+
+@then("the same alarm is unacknowledged again")
+def alerts_again(bus, patient, alarm):
+    wait_for("the alarm to alert again", lambda: alarms_on_screen(patient) == {LOW_OXYGEN: "ACTIVE_UNACKED"}, 5)
+    assert bus.alarms_of(patient)["SPO2_LOW"]["alarm_id"] == alarm["alarm_id"]
+
+
+@then("the cloud history shows that it was raised again")
+def raised_again_in_cloud(patient):
+    expected = ["RAISED", "ACKNOWLEDGED", "RAISED"]
+    wait_for("the new event", lambda: [e["event"] for e in cloud_events(patient)] == expected)
 
 
 @when("edge crashes and starts again")
