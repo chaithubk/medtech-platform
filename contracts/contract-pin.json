@@ -7,5 +7,11 @@
     "medtech/predictions/sepsis": "schemas/predictions/predictions.schema.json",
     "medtech/predictions/status": "schemas/predictions/prediction-status.schema.json",
     "medtech/alarms/state": "schemas/alarms/alarm-state.schema.json"
+  },
+  "sha256": {
+    "schemas/vitals/vitals.schema.json": "db6176334b998eb9dc6f3841cdec9407e7fd564cb3a69910e5d8fbb946b7e288",
+    "schemas/predictions/predictions.schema.json": "5aad20fa636618978dce180d2dcb63aedc7f61f6faec796910691b72c4b4d0de",
+    "schemas/predictions/prediction-status.schema.json": "b2bede15a19a0c14bc1c85f014539e92b9b7e2f8deb44df39024890dc9232a89",
+    "schemas/alarms/alarm-state.schema.json": "bde03beead5fa5c0fd82f304d14b1a2cb8a7109d0d18820b53ed8dc90c42c524"
   }
 }

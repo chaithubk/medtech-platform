@@ -1,9 +1,11 @@
 """Message schemas, read from medtech-telemetry-contract at the commit in contract-pin.json.
 
 This repo keeps no copy. Each schema is downloaded once into .contract-schemas/<commit>/,
-which git ignores. A commit never changes, so a downloaded file stays valid.
+which git ignores. A file is used only if its SHA-256 is the one in the pin, so keep
+"sha256" there in step with "commit_sha".
 """
 
+import hashlib
 import json
 import os
 import time
@@ -33,13 +35,20 @@ def _download(url):
             time.sleep(delay)
 
 
+def _sha256(content):
+    return hashlib.sha256(content).hexdigest()
+
+
 def schema(topic):
     """The pinned schema of a topic."""
     name = PIN["schemas"][topic]
     path = CACHE / PIN["commit_sha"] / name
-    if not path.is_file():
+    expected = PIN["sha256"][name]
+    if not path.is_file() or _sha256(path.read_bytes()) != expected:
         content = _download(f"https://raw.githubusercontent.com/{PIN['contract_repo']}/{PIN['commit_sha']}/{name}")
-        json.loads(content)
+        actual = _sha256(content)
+        if actual != expected:
+            raise RuntimeError(f"{name}: SHA-256 {actual} is not the pinned {expected}")
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_suffix(".partial")
         partial.write_bytes(content)
