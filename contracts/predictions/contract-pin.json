@@ -7,11 +7,5 @@
     "medtech/predictions/sepsis": "schemas/predictions/predictions.schema.json",
     "medtech/predictions/status": "schemas/predictions/prediction-status.schema.json",
     "medtech/alarms/state": "schemas/alarms/alarm-state.schema.json"
-  },
-  "local_schemas": {
-    "medtech/vitals/latest": "contracts/vitals/vitals.schema.json",
-    "medtech/predictions/sepsis": "contracts/predictions/predictions.schema.json",
-    "medtech/predictions/status": "contracts/predictions/prediction-status.schema.json",
-    "medtech/alarms/state": "contracts/alarms/alarm-state.schema.json"
   }
 }

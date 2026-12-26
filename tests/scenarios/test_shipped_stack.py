@@ -7,6 +7,7 @@ import urllib.request
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from contract import contract_errors, fetch_all
 from harness import (
     ALARM_STATE,
     PREDICTIONS,
@@ -14,7 +15,6 @@ from harness import (
     UI,
     VITALS,
     Bus,
-    contract_errors,
     get,
     latency_failures,
     ui_shows,
@@ -31,9 +31,10 @@ FIRST_RISK_S = 75
 @pytest.fixture(scope="module")
 def bus():
     """Listens to the shipped broker; unlike the shared fixture it starts no services."""
+    # Here and not in a step, so that no schemas or no stack fails every scenario at once.
+    fetch_all()
     bus = Bus()
     try:
-        # Here and not in a step, so that a stack that is down fails every scenario at once.
         assert bus.connected.wait(60), "no MQTT broker on the published port"
         yield bus
     finally:

@@ -10,12 +10,11 @@ import urllib.request
 from pathlib import Path
 from typing import NamedTuple
 
-import jsonschema
 import paho.mqtt.client as mqtt
 
+from contract import VERSION
+
 COMPOSE_FILE = Path(__file__).with_name("docker-compose.yml")
-REPO = Path(__file__).parents[2]
-PIN = REPO / "contracts" / "predictions" / "contract-pin.json"
 MQTT_PORT = int(os.environ.get("SCENARIO_MQTT_PORT", 21883))
 UI = f"http://127.0.0.1:{os.environ.get('SCENARIO_UI_PORT', 28080)}"
 CLOUD_PORT = os.environ.get("SCENARIO_CLOUD_PORT", 28000)
@@ -89,14 +88,6 @@ def psql(sql, database="telemetry"):
 def start_postgres():
     compose("up", "-d", "postgres")
     wait_for("Postgres", lambda: psql("SELECT 1"), 60)
-
-
-def contract_errors(topic, payload):
-    """Why a payload breaks the pinned schema of its topic; empty if it does not."""
-    schema_file = json.loads(PIN.read_text(encoding="utf-8"))["local_schemas"][topic]
-    schema = json.loads((REPO / schema_file).read_text(encoding="utf-8"))
-    errors = jsonschema.Draft7Validator(schema).iter_errors(payload)
-    return [f"{topic} {'/'.join(map(str, e.path)) or '<root>'}: {e.message}" for e in errors]
 
 
 def latency_failures(samples, end_to_end_limit_ms=None, inference_limit_ms=None):
@@ -184,7 +175,7 @@ class Bus:
     """The vitals writer unless the real publisher runs, and a record of the bus."""
 
     def __init__(self):
-        self.version = json.loads(PIN.read_text(encoding="utf-8"))["tag"].lstrip("v")
+        self.version = VERSION
         self.messages = []
         self.vitals = []
         self.predictions = []

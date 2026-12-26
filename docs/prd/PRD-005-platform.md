@@ -114,7 +114,7 @@ Without this platform, each service team would test only in isolation. The platf
 
 The `@smoke` scenarios in `tests/scenarios/features/shipped_stack.feature` MUST run on the shipped `docker-compose.yml`: on the released images in every PR and after a platform release, and on images built from the submodules in the `Candidate stack` job. They MUST validate:
 1. MQTT broker reachability
-2. Every message on `medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/predictions/status` and `medtech/alarms/state` against its pinned contract schema
+2. Every message on `medtech/vitals/latest`, `medtech/predictions/sepsis`, `medtech/predictions/status` and `medtech/alarms/state` against its schema, downloaded from `medtech-telemetry-contract` at the pinned commit
 3. End-to-end latency from vitals publish to prediction publish < 500 ms, and inference < 100 ms
 4. No service rejects the vitals or reports them stale
 5. The bedside screen shows the patient with a risk, and no alarms for a healthy patient

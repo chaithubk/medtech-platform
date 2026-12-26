@@ -28,3 +28,6 @@ Thumbs.db
 
 # Scenario run output
 scenario-logs/
+
+# Schemas downloaded from medtech-telemetry-contract
+.contract-schemas/

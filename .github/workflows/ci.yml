@@ -67,8 +67,8 @@ jobs:
       - name: Scenarios load
         run: pytest tests/scenarios --collect-only -q
 
-      - name: Latency check fails outside its limits
-        run: pytest tests/scenarios/test_latency_check.py -q
+      - name: Latency check and schema download
+        run: pytest tests/scenarios/test_latency_check.py tests/scenarios/test_contract.py -q
 
       - name: Validate compose override merges cleanly
         run: |
@@ -165,6 +165,12 @@ jobs:
 
       - name: Install test dependencies
         run: pip install -r tests/scenarios/requirements.txt
+
+      - name: Cache the contract schemas
+        uses: actions/cache@v4
+        with:
+          path: .contract-schemas
+          key: contract-schemas-${{ hashFiles('contracts/predictions/contract-pin.json') }}
 
       - name: Start the platform stack from source
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build

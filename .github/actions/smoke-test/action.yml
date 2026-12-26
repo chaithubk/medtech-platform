@@ -97,6 +97,12 @@ runs:
       shell: bash
       run: pip install -r tests/scenarios/requirements.txt
 
+    - name: Cache the contract schemas
+      uses: actions/cache@v4
+      with:
+        path: .contract-schemas
+        key: contract-schemas-${{ hashFiles('contracts/predictions/contract-pin.json') }}
+
     - name: Shipped stack scenarios
       shell: bash
       run: tests/scenarios/smoke.sh
