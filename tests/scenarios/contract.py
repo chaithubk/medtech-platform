@@ -14,7 +14,7 @@ from pathlib import Path
 import jsonschema
 
 REPO = Path(__file__).parents[2]
-PIN = json.loads((REPO / "contracts" / "predictions" / "contract-pin.json").read_text(encoding="utf-8"))
+PIN = json.loads((REPO / "contracts" / "contract-pin.json").read_text(encoding="utf-8"))
 VERSION = PIN["tag"].removeprefix("v")
 CACHE = REPO / ".contract-schemas"
 RETRY_DELAYS_S = (2, 5, 10, 20)

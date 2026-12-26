@@ -101,7 +101,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: .contract-schemas
-        key: contract-schemas-${{ hashFiles('contracts/predictions/contract-pin.json') }}
+        key: contract-schemas-${{ hashFiles('contracts/contract-pin.json') }}
 
     - name: Shipped stack scenarios
       shell: bash

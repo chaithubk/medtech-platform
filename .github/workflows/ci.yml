@@ -170,7 +170,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .contract-schemas
-          key: contract-schemas-${{ hashFiles('contracts/predictions/contract-pin.json') }}
+          key: contract-schemas-${{ hashFiles('contracts/contract-pin.json') }}
 
       - name: Start the platform stack from source
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
