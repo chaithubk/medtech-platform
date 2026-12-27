@@ -29,6 +29,29 @@ Feature: From the patient monitor to the nurse and the alarm history
     When the patient develops sepsis
     Then the sepsis risk alarm is raised within 18 samples, 10 seconds apart
 
+  Scenario: A stopped heart raises HIGH alarms
+    Given a healthy patient
+    When the patient's heart and breathing stop
+    Then the bedside screen shows HIGH alarms for heart, breathing, oxygen and blood pressure
+    And the bedside screen shows a heart rate of 0 and no sepsis risk
+    And the cloud history has the same alarms
+    When the heart beats again
+    Then the bedside screen shows the sepsis risk again
+
+  Scenario: A broken sensor is not mistaken for a stopped heart
+    Given a healthy patient
+    When the sensor sends impossible heart rates
+    Then the bedside screen shows a technical alarm and no patient alarm
+
+  Scenario: An acknowledged alarm alerts again when the patient gets worse
+    Given a patient with a low oxygen alarm
+    And a nurse has acknowledged the alarm
+    When the oxygen level stays the same
+    Then the alarm stays acknowledged
+    When the oxygen level falls to 31%
+    Then the same alarm is unacknowledged again
+    And the cloud history shows that it was raised again
+
   Scenario: An alarm survives an edge crash
     Given a patient with a low oxygen alarm
     When edge crashes and starts again
