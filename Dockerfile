@@ -11,7 +11,7 @@ RUN chmod +x /usr/local/bin/medtech-platform
 
 # Healthcheck: validate bundled compose YAML — no Docker daemon needed.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=2 \
-    CMD docker compose -f /platform/docker-compose.yml config --quiet || exit 1
+    CMD ["docker", "compose", "-f", "/platform/docker-compose.yml", "config", "--quiet"]
 
 # Default: start the full stack in the foreground.
 # Pass "config" to run in CI carrier mode (validate + stay alive for docker cp).
