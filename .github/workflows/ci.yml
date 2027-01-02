@@ -308,12 +308,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_runtime_drift.py
 
+  # The Compose broker runs the device's mosquitto.conf and ACL (docker-compose.yml
+  # configs). Fails when they drift from the latest device-os release.
+  broker-parity:
+    name: Broker parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          packages: pytest pyyaml
+
+      - name: Run unit tests
+        run: pytest tests/test_broker_parity.py -q
+
+      - name: Compare the broker config with device-os
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_broker_parity.py
+
   # Aggregate gate: the single required check for the main ruleset. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [workflow-lint, lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins, runtime-drift]
+    needs: [workflow-lint, lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins, runtime-drift, broker-parity]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

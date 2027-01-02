@@ -1,6 +1,55 @@
 services:
   # ============================================================
-  # Service 1: Vitals Publisher + MQTT Broker
+  # MQTT broker: the device's mosquitto.conf and ACL
+  # (device-os recipes-support/mosquitto/files, in the configs below).
+  # Each service signs in with its own account, and the ACL enforces
+  # one writer per topic. scripts/check_broker_parity.py fails CI when
+  # these configs drift from the latest device-os release.
+  # ============================================================
+  # One random password per ACL user, kept in the mqtt volume. Runs when
+  # the stack starts and does nothing once provisioned, like
+  # medtech-mqtt-provision on the device's first boot.
+  broker-provision:
+    image: eclipse-mosquitto:2.0.20
+    container_name: mqtt-broker-provision
+    command: ["sh", "/mqtt-provision"]
+    configs:
+      - source: medtech-acl
+        target: /etc/mosquitto/medtech.acl
+      - source: mqtt-provision
+        target: /mqtt-provision
+    volumes:
+      - mqtt:/var/lib/medtech/mqtt
+    network_mode: none
+
+  broker:
+    image: eclipse-mosquitto:2.0.20
+    container_name: mqtt-broker
+    hostname: mqtt-broker
+    configs:
+      - source: mosquitto-conf
+        target: /mosquitto/config/mosquitto.conf
+    volumes:
+      - mqtt:/var/lib/medtech/mqtt
+    # Loopback only on the host, as on the device. The services reach it over medtech-network.
+    ports:
+      - "127.0.0.1:1883:1883"
+    networks:
+      - medtech-network
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # Healthy once an account can sign in and subscribe. Publishes nothing.
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -u clinician-ui -P \"$$(cat /var/lib/medtech/mqtt/clinician-ui.pw)\" -t medtech/health -E -W 3"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # ============================================================
+  # Service 1: Vitals Publisher
   # Image is pinned by the CD pipeline (cd-sync-images.yml).
   # For local builds use: docker compose -f docker-compose.yml -f docker-compose.build.yml up
   # ============================================================
@@ -8,29 +57,34 @@ services:
     image: ghcr.io/chaithubk/medtech-vitals-publisher:v2.5.4  # cd-managed
     container_name: vitals-publisher
     hostname: vitals-publisher
-    
+    # The image also starts a bundled broker with no accounts; run the simulator alone.
+    entrypoint: ["python", "-m", "src"]
+
     environment:
-      MQTT_BROKER: "localhost"
+      MQTT_BROKER: "broker"
       MQTT_PORT: "1883"
+      MQTT_USERNAME: "vitals-publisher"
+      MQTT_PASSWORD_FILE: "/run/medtech/mqtt/vitals-publisher.pw"
       PUBLISH_INTERVAL_S: "10"
       SCENARIO: "healthy"
       LOGLEVEL: "DEBUG"
       PYTHONUNBUFFERED: "1"
-    
-    ports:
-      - "1883:1883"
-    
+
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
+
+    depends_on:
+      broker:
+        condition: service_healthy
+
     networks:
       - medtech-network
-    
+
     restart: unless-stopped
-    
+
+    # The image's check probes the bundled broker, which does not run here.
     healthcheck:
-      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-p", "1883", "-t", "medtech/health", "-m", "ping", "-q", "0"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 15s
+      disable: true
 
   # ============================================================
   # Service 2: Edge Analytics (Sepsis Detection)
@@ -39,10 +93,12 @@ services:
     image: ghcr.io/chaithubk/medtech-edge-analytics:v2.12.1  # cd-managed
     container_name: edge-analytics
     hostname: edge-analytics
-    
+
     environment:
-      MQTT_BROKER: "vitals-publisher"
+      MQTT_BROKER: "broker"
       MQTT_PORT: "1883"
+      MQTT_USERNAME: "edge-analytics"
+      MQTT_PASSWORD_FILE: "/run/medtech/mqtt/edge-analytics.pw"
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
       MQTT_TOPIC_PREDICTIONS: "medtech/predictions/sepsis"
       MODEL_PATH: "/app/models/sepsis_model.tflite"
@@ -50,14 +106,17 @@ services:
       VITAL_INTERVAL_S: "10"
       LOGLEVEL: "DEBUG"
       PYTHONUNBUFFERED: "1"
-    
+
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
+
     depends_on:
-      vitals-publisher:
+      broker:
         condition: service_healthy
-    
+
     networks:
       - medtech-network
-    
+
     restart: unless-stopped
 
   # ============================================================
@@ -67,10 +126,12 @@ services:
     image: ghcr.io/chaithubk/medtech-clinician-ui:v3.8.1  # cd-managed
     container_name: clinician-ui
     hostname: clinician-ui
-    
+
     environment:
-      MQTT_BROKER: "vitals-publisher"
+      MQTT_BROKER: "broker"
       MQTT_PORT: "1883"
+      MQTT_USERNAME: "clinician-ui"
+      MQTT_PASSWORD_FILE: "/run/medtech/mqtt/clinician-ui.pw"
       MQTT_TOPIC_VITALS: "medtech/vitals/latest"
       # Web dashboard: bind all interfaces inside the container, published on host :8080.
       UI_HTTP_BIND: "0.0.0.0"
@@ -80,18 +141,21 @@ services:
       # Users who may acknowledge alarms. Empty until one is added, see docs/running-the-stack.md.
       UI_USERS_FILE: "/tmp/users.json"
       LOGLEVEL: "DEBUG"
-    
+
     ports:
       - "8080:8080"
 
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
+
     # HEALTHCHECK (GET /healthz) is defined in the image.
     depends_on:
-      vitals-publisher:
+      broker:
         condition: service_healthy
-    
+
     networks:
       - medtech-network
-    
+
     restart: unless-stopped
 
 # ============================================================
@@ -100,3 +164,96 @@ services:
 networks:
   medtech-network:
     driver: bridge
+
+# Broker accounts. Every service mounts the whole volume read-only; on the
+# device each unit gets only its own password (systemd LoadCredential).
+volumes:
+  mqtt:
+
+configs:
+  # device-os mosquitto.conf with two changes, checked by scripts/check_broker_parity.py:
+  # "listener 1883" (the services are other containers) and "log_dest stdout".
+  mosquitto-conf:
+    content: |
+      # MedTech broker configuration. Replaces the stock /etc/mosquitto/mosquitto.conf,
+      # which is what mosquitto.service loads (-c /etc/mosquitto/mosquitto.conf).
+      #
+      # Device-only broker: the MedTech services reach it over loopback (MQTT_BROKER=
+      # localhost; clients fall back to 127.0.0.1 if ::1 is tried first) and nothing
+      # off the device can connect. tests/e2e/qemu_smoke.py (--broker device-only)
+      # checks this.
+      #
+      # Each service has its own account and the ACL enforces the single-writer rule
+      # (recipes-support/mosquitto/files/medtech.acl). Accounts are created on first
+      # boot by medtech-mqtt-provision; both files below are generated there.
+
+      listener 1883
+      allow_anonymous false
+      password_file /var/lib/medtech/mqtt/passwd
+      acl_file /var/lib/medtech/mqtt/acl
+
+      # Topics carry the latest reading only; nothing needs to survive a restart.
+      persistence false
+
+      log_dest stdout
+      log_type error
+      log_type warning
+      log_type notice
+      log_type information
+
+  # device-os medtech.acl, unchanged.
+  medtech-acl:
+    content: |
+      # MedTech broker ACL: one account per service, single writer per topic.
+      # Provisioned by medtech-mqtt-provision (one random password per user, per device).
+      # Topic rules are matched per user; anything not listed is denied.
+
+      user vitals-publisher
+      topic write medtech/vitals/#
+
+      user edge-analytics
+      topic read medtech/vitals/latest
+      topic write medtech/predictions/#
+      # Edge also reads its own retained alarm state, to restore it after a restart.
+      topic readwrite medtech/alarms/state
+      topic write medtech/alarms/events
+      topic read medtech/alarms/ack
+
+      user clinician-ui
+      topic read medtech/#
+      topic write medtech/alarms/ack
+
+      # medtech-cloud-bridge.service: sends these topics to the cloud, writes nothing.
+      user cloud-bridge
+      topic read medtech/vitals/latest
+      topic read medtech/predictions/sepsis
+      topic read medtech/alarms/events
+
+  # Compose counterpart of device-os medtech-mqtt-provision: same accounts and files.
+  mqtt-provision:
+    content: |
+      set -eu
+      DIR=/var/lib/medtech/mqtt
+      ACL=/etc/mosquitto/medtech.acl
+      users="$$(sed -n 's/^user[[:space:]]\{1,\}//p' "$$ACL")"
+      [ -n "$$users" ] || { echo "no users in $$ACL" >&2; exit 1; }
+      done_all=1
+      for u in $$users; do [ -s "$$DIR/$$u.pw" ] || done_all=0; done
+      if [ "$$done_all" = 1 ] && [ -s "$$DIR/passwd" ] && cmp -s "$$ACL" "$$DIR/acl"; then
+        exit 0
+      fi
+      umask 077
+      : > "$$DIR/passwd.new"
+      for u in $$users; do
+        pw="$$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)"
+        mosquitto_passwd -b -c "$$DIR/passwd.one" "$$u" "$$pw"
+        cat "$$DIR/passwd.one" >> "$$DIR/passwd.new"
+        printf '%s\n' "$$pw" > "$$DIR/$$u.pw"
+      done
+      mv "$$DIR/passwd.new" "$$DIR/passwd"
+      cp "$$ACL" "$$DIR/acl"
+      chown mosquitto:mosquitto "$$DIR/passwd" "$$DIR/acl"
+      chmod 0755 "$$DIR"
+      # Readable by every service user: clinician-ui runs as nobody.
+      chmod 0444 "$$DIR"/*.pw
+      echo "provisioned: $$users"

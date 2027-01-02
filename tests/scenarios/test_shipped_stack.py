@@ -2,14 +2,19 @@
 
 import json
 import subprocess
+import threading
+import time
 import urllib.request
+import uuid
 
+import paho.mqtt.client as mqtt
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from contract import contract_errors, fetch_all
 from harness import (
     ALARM_STATE,
+    MQTT_PORT,
     PREDICTIONS,
     STATUS,
     UI,
@@ -28,12 +33,58 @@ scenarios("features/shipped_stack.feature")
 FIRST_RISK_S = 75
 
 
+# The broker container and where the stack keeps each account's password.
+BROKER = "mqtt-broker"
+PASSWORDS = "/var/lib/medtech/mqtt"
+
+# Writes the device ACL must drop: (account, topic). Readers of medtech/# see none of them.
+FORBIDDEN_WRITES = [
+    ("edge-analytics", VITALS),
+    ("clinician-ui", VITALS),
+    ("cloud-bridge", VITALS),
+    ("vitals-publisher", PREDICTIONS),
+    ("clinician-ui", PREDICTIONS),
+]
+
+
+def password(user):
+    result = subprocess.run(
+        ["docker", "exec", BROKER, "cat", f"{PASSWORDS}/{user}.pw"], capture_output=True, text=True, check=True, timeout=30
+    )
+    return result.stdout.strip()
+
+
+def connect(user=None):
+    """A started client and its CONNACK reason code."""
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if user:
+        client.username_pw_set(user, password(user))
+    answered = threading.Event()
+    result = {}
+
+    def on_connect(_client, _userdata, _flags, reason_code, _properties):
+        result["reason"] = reason_code
+        answered.set()
+
+    client.on_connect = on_connect
+    client.connect("127.0.0.1", MQTT_PORT)
+    client.loop_start()
+    assert answered.wait(10), "no CONNACK"
+    return client, result["reason"]
+
+
+def close(client):
+    client.disconnect()
+    client.loop_stop()
+
+
 @pytest.fixture(scope="module")
 def bus():
     """Listens to the shipped broker; unlike the shared fixture it starts no services."""
     # Here and not in a step, so that no schemas or no stack fails every scenario at once.
     fetch_all()
-    bus = Bus()
+    # clinician-ui reads medtech/#, so its account sees everything the tests check.
+    bus = Bus("clinician-ui", password("clinician-ui"))
     try:
         assert bus.connected.wait(60), "no MQTT broker on the published port"
         yield bus
@@ -145,3 +196,34 @@ def nothing_rejected():
 @then("the bedside screen never called the vitals stale")
 def never_stale():
     assert "Vital data is stale" not in logs("clinician-ui")
+
+
+# ── Access rules ─────────────────────────────────────────────────────────────
+@then("the broker refuses a client without an account")
+def anonymous_refused():
+    client, reason = connect()
+    close(client)
+    assert reason.is_failure, f"anonymous client accepted: {reason}"
+
+
+@then("no service can write another service's topic")
+def single_writer(bus):
+    probes = []
+    for user, topic in FORBIDDEN_WRITES:
+        client, reason = connect(user)
+        try:
+            assert not reason.is_failure, f"{user} could not sign in: {reason}"
+            probe = json.dumps({"acl_probe": str(uuid.uuid4()), "from": user})
+            # MQTT 3.1.1 has no refusal for a publish: the broker acknowledges and drops it.
+            info = client.publish(topic, probe, qos=1)
+            info.wait_for_publish(5)
+            assert info.is_published(), f"{user}: no PUBACK on {topic}"
+            probes.append(probe.encode())
+        finally:
+            close(client)
+    # The next reading from the simulator shows that the subscription was live meanwhile.
+    seen = len(bus.vitals)
+    wait_for("the next reading", lambda: len(bus.vitals) > seen, 15)
+    time.sleep(1)
+    delivered = [m for m in list(bus.messages) if m.payload in probes]
+    assert delivered == []

@@ -4,7 +4,7 @@ description: >
   Pulls the platform image, starts it in config-carrier mode (entrypoint "config"
   subcommand) to validate the bundled compose file and keep the container alive for
   docker cp, then starts the full service stack on the host runner
-  (vitals-publisher → edge-analytics → clinician-ui) and runs the @smoke scenarios
+  (broker → vitals-publisher, edge-analytics, clinician-ui) and runs the @smoke scenarios
   against it (tests/scenarios/features/shipped_stack.feature).
 
 inputs:
@@ -85,10 +85,10 @@ runs:
         COMPOSE_PROJECT_NAME=medtech-platform \
           docker compose up -d
 
-        echo "Waiting for vitals-publisher to be healthy..."
+        echo "Waiting for the MQTT broker to be healthy..."
         timeout 60 sh -c \
-          'until [ "$(docker inspect --format={{.State.Health.Status}} vitals-publisher 2>/dev/null)" = "healthy" ]; do sleep 2; done'
-        echo "✅ vitals-publisher healthy"
+          'until [ "$(docker inspect --format={{.State.Health.Status}} mqtt-broker 2>/dev/null)" = "healthy" ]; do sleep 2; done'
+        echo "✅ mqtt-broker healthy"
 
     # ── 8. Run the @smoke scenarios against the running stack ─────────────────
     - name: Set up Python environment

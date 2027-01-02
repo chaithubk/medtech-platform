@@ -1,7 +1,8 @@
 @smoke
 Feature: The shipped stack works as downloaded
-  The compose file and the images we release, with their own broker and settings.
-  The simulator sends a healthy patient every 10 seconds; the tests only watch.
+  The compose file and the images we release, on the device's broker config and ACL.
+  The simulator sends a healthy patient every 10 seconds; the tests only watch,
+  except for the writes the broker must refuse.
 
   Background:
     Given the shipped stack is running
@@ -26,3 +27,7 @@ Feature: The shipped stack works as downloaded
     When 3 readings have been sent
     Then edge and the bedside screen have rejected no vitals
     And the bedside screen never called the vitals stale
+
+  Scenario: The broker enforces the device's access rules
+    Then the broker refuses a client without an account
+    And no service can write another service's topic

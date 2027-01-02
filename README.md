@@ -40,7 +40,7 @@ docker compose pull && docker compose up
 
 | Port | Service |
 |------|---------|
-| `1883` | MQTT broker |
+| `1883` | MQTT broker, on localhost only, with the device's accounts and ACL |
 | `8080` | Clinician dashboard: http://localhost:8080 |
 
 Stop with `docker compose down`.

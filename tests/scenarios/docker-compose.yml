@@ -3,7 +3,8 @@
 # Run it with tests/scenarios/run.sh.
 #
 # The broker is a separate service (the publisher image bundles its own) so a test
-# can start it late or stop it. The test is the only writer of medtech/vitals/latest,
+# can start it late or stop it. Unlike the shipped stack in docker-compose.yml, it has no
+# accounts or ACL: the previous cloud API in the upgrade scenario cannot sign in. The test is the only writer of medtech/vitals/latest,
 # except while it runs the real publisher (profile "publisher") and sends nothing itself.
 name: medtech-scenarios
 

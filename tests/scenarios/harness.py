@@ -174,7 +174,8 @@ class Message(NamedTuple):
 class Bus:
     """The vitals writer unless the real publisher runs, and a record of the bus."""
 
-    def __init__(self):
+    def __init__(self, username=None, password=None):
+        """Connect anonymously, as the scenario broker allows, or with a broker account."""
         self.version = VERSION
         self.messages = []
         self.vitals = []
@@ -189,6 +190,8 @@ class Bus:
         self._client.on_disconnect = lambda *_: self.connected.clear()
         self._client.on_message = self._on_message
         self._client.reconnect_delay_set(1, 2)
+        if username:
+            self._client.username_pw_set(username, password)
         self._client.connect_async("127.0.0.1", MQTT_PORT)
         self._client.loop_start()
 
