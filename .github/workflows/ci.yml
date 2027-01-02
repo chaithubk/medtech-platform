@@ -80,6 +80,9 @@ jobs:
       - name: Run latency check and schema download tests
         run: pytest tests/scenarios/test_latency_check.py tests/scenarios/test_contract.py -q
 
+      - name: Run vulnerability issue tests
+        run: pytest tests/test_vulnerability_issue.py -q
+
   security:
     name: Security scan
     needs: lint
@@ -142,8 +145,8 @@ jobs:
           push: false
           load: true
           tags: medtech-platform:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A cached layer would keep old Alpine packages.
+          no-cache: true
 
       # registry-token is omitted: the runner is already logged in to GHCR.
       - name: Smoke-test the image
@@ -158,11 +161,16 @@ jobs:
           image: docker:medtech-platform:ci
           output: ${{ runner.temp }}/medtech-platform-ci.spdx.json
 
+      - name: Scan for known vulnerabilities
+        uses: ./.github/actions/scan-sbom
+        with:
+          sbom: ${{ runner.temp }}/medtech-platform-ci.spdx.json
+
       - name: Upload the SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-sbom
-          path: ${{ runner.temp }}/medtech-platform-ci.spdx.json
+          path: ${{ runner.temp }}/medtech-platform-ci.*
           if-no-files-found: error
           retention-days: 14
 
