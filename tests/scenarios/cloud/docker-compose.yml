@@ -1,0 +1,6 @@
+# The cloud version that run.sh builds and tests. Not a stack to run: a compose file is a
+# format Dependabot can update, so each cloud release opens a pull request here. To test a
+# candidate, replace the tag with its full commit.
+services:
+  api:
+    image: ghcr.io/chaithubk/medtech-telemetry-cloud:v3.1.0

@@ -254,7 +254,7 @@ jobs:
           packages: pytest
 
       - name: Run unit tests
-        run: pytest tests/test_contract_pins.py -q
+        run: pytest tests/test_contract_pins.py tests/test_update_contract_pin.py -q
 
       - name: Compare contract pins across repo and submodules
         run: python3 scripts/check_contract_pins.py

@@ -331,6 +331,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git submodule update --remote --merge
+          # CI requires the platform and the submodules to pin the same contract.
+          python3 scripts/update_contract_pin.py
 
           if git diff --quiet HEAD; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -378,7 +380,8 @@ jobs:
             "## Automated submodule pointer bump" \
             "" \
             "All three service images are pinned to their latest releases." \
-            "This PR advances each submodule pointer to the current HEAD of its \`main\` branch." \
+            "This PR advances each submodule pointer to the current HEAD of its \`main\` branch" \
+            "and pins the telemetry contract that the submodules pin." \
             "" \
             "### Queue status" \
             "| Stage | Value |" \
