@@ -483,8 +483,8 @@ jobs:
           context: .
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.plan.outputs.new_version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A cached layer would keep old Alpine packages.
+          no-cache: true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.plan.outputs.new_version }}

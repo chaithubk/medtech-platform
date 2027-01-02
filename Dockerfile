@@ -3,7 +3,9 @@ FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c60
 # docker-cli-compose — docker compose plugin (pulls in docker-cli as a dependency)
 # python3           — runtime for integration test suite
 # Minimum versions, not exact ones: each Alpine release has its own, and drops old builds.
-RUN apk add --no-cache "docker-cli-compose>=2.31" "python3>=3.12"
+# The upgrade brings fixes newer than the pinned base image.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache "docker-cli-compose>=2.31" "python3>=3.12"
 
 WORKDIR /platform
 COPY docker-compose.yml .

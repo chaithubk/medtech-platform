@@ -145,8 +145,8 @@ jobs:
           push: false
           load: true
           tags: medtech-platform:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A cached layer would keep old Alpine packages.
+          no-cache: true
 
       # registry-token is omitted: the runner is already logged in to GHCR.
       - name: Smoke-test the image
