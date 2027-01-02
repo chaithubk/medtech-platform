@@ -35,10 +35,10 @@ The CD sync workflow (Step 1 below) handles the transition from `:latest` to a p
 
 ## Step 1 — Run the CD Sync workflow
 
-**Workflow:** `CD — Sync GHCR Images`  
+**Workflow:** `Sync Images`  
 **File:** [`.github/workflows/cd-sync-images.yml`](../.github/workflows/cd-sync-images.yml)
 
-1. Go to **Actions → CD — Sync GHCR Images → Run workflow**.
+1. Go to **Actions → Sync Images → Run workflow**.
 2. Leave *Dry run* unchecked (or check it first to preview what would change without opening PRs).
 3. Click **Run workflow**.
 
@@ -193,14 +193,6 @@ If only one service needs a hotfix:
 
 ---
 
-## Updating the base image digest (Dockerfile)
+## Updating the base image (Dockerfile)
 
-The root `Dockerfile` pins `alpine:3.21` by digest for reproducibility. When a new Alpine 3.21 patch is released and you want to adopt it:
-
-```bash
-docker pull alpine:3.21
-docker inspect alpine:3.21 --format '{{index .RepoDigests 0}}'
-# → alpine@sha256:<new-digest>
-```
-
-Update `Dockerfile` line 1 with the new digest, commit, and open a PR before the next release.
+The root `Dockerfile` pins the Alpine version and digest for reproducibility. Dependabot checks both monthly and opens a PR, which **Release verification** tests. To check at once, use **Insights → Dependency graph → Dependabot → Check for updates**.
