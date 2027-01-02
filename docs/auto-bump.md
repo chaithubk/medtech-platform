@@ -50,3 +50,14 @@ label (image released before the label existed) only warns; run with `--strict` 
 service has released with the label. A contract MAJOR change is a service MAJOR bump, so the
 grouped bump PR must move all services together. This job is separate from
 `cd-sync-images.yml`.
+
+## Runtime drift check (device-os #135)
+
+`scripts/check_runtime_drift.py` (CI job `Runtime drift`, part of `CI Status`) reads the
+Python and numpy versions from the SPDX SBOM of each `# cd-managed` image release and from
+the qemuarm64 SBOM of the latest device-os release, verified against its `SHA256SUMS`.
+Python must match at MAJOR.MINOR and numpy at MAJOR. Any other pair fails unless
+`runtime-drift.toml` allows exactly that pair for that service and names an open device-os
+issue; when the issue closes, the drift fails again. An image bump that opens a new gap
+therefore fails its PR, and the nightly run fails if the device release moves. The check
+reports entries that no longer match any image, so they can be deleted.

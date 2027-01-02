@@ -1,0 +1,37 @@
+# Runtime drift allowed between the pinned service images and the latest device-os
+# release, checked by scripts/check_runtime_drift.py in CI. Python is compared at
+# MAJOR.MINOR, numpy at MAJOR. An entry allows exactly one pair for the listed services,
+# and names the open device-os issue that ends it: once that issue closes, the drift fails.
+# Delete an entry when the check reports that it matches no image.
+
+[[allow]]
+package = "python"
+device = "3.12"
+service = "3.11"
+services = ["vitals-publisher", "edge-analytics", "clinician-ui"]
+issue = "chaithubk/medtech-device-os#135"
+reason = """
+The pinned images were released before the services moved to Python 3.14 (publisher #76,
+edge #95, clinician-ui #55). Ends with the next service releases, which the 3.14 entry covers.
+"""
+
+[[allow]]
+package = "python"
+device = "3.12"
+service = "3.14"
+services = ["vitals-publisher", "edge-analytics", "clinician-ui"]
+issue = "chaithubk/medtech-device-os#135"
+reason = """
+Services stay on Python 3.14; #135 moves the device to Yocto 6.0, which ships 3.14.
+"""
+
+[[allow]]
+package = "numpy"
+device = "1"
+service = "2"
+services = ["edge-analytics"]
+issue = "chaithubk/medtech-device-os#135"
+reason = """
+numpy 1.26 has no wheels for Python 3.13+, so the 3.14 edge image runs numpy 2.
+#135 rebuilds LiteRT on NumPy 2 for the device.
+"""
