@@ -44,11 +44,13 @@ runs:
     #    docker cp the bundled compose file without starting the stack here.
     - name: Start platform container
       shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
       run: |
         docker run -d \
           --name medtech-platform \
           --network smoke-net \
-          ${{ inputs.image }} config
+          "${IMAGE}" config
 
     # ── 4. Wait for healthy (compose config validation passes) ─────────────────
     - name: Wait for platform container to be healthy
@@ -89,13 +91,10 @@ runs:
         echo "✅ vitals-publisher healthy"
 
     # ── 8. Run the @smoke scenarios against the running stack ─────────────────
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    - name: Set up Python environment
+      uses: ./.github/actions/setup-python-env
       with:
-        python-version: '3.11'
-
-    - name: Install test dependencies
-      shell: bash
-      run: pip install -r tests/scenarios/requirements.txt
+        requirements: tests/scenarios/requirements.txt
 
     - name: Cache the contract schemas
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

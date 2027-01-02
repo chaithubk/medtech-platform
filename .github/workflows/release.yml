@@ -23,8 +23,11 @@ on:
         type: boolean
 
 permissions:
-  contents: write
-  packages: read   # pull from GHCR to verify images before releasing
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────
@@ -33,16 +36,22 @@ jobs:
   # Fails hard if any service is still floating on :latest.
   # ─────────────────────────────────────────────────────────────────────────────
   validate-components:
-    name: Validate & resolve component versions
-    runs-on: ubuntu-latest
+    name: Validate and resolve component versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read # pull from GHCR to verify images before releasing
     outputs:
       vitals_publisher_version: ${{ steps.bom.outputs.vitals_publisher_version }}
       edge_analytics_version:   ${{ steps.bom.outputs.edge_analytics_version }}
       clinician_ui_version:     ${{ steps.bom.outputs.clinician_ui_version }}
 
     steps:
-      - name: Checkout platform repo
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -99,15 +108,16 @@ jobs:
   # Job 2: Version, changelog, tag, and publish the platform release.
   # ─────────────────────────────────────────────────────────────────────────────
   release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
+    name: Create GitHub release
     needs: validate-components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the tag and create the release
     outputs:
       new_version: ${{ steps.version.outputs.new_version }}
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
     steps:
+      # Credentials stay on the checkout: this job pushes the release tag.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +136,9 @@ jobs:
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.custom_version }}
+          BUMP_TYPE: ${{ inputs.bump_type }}
         run: |
           set -euo pipefail
 
@@ -137,7 +150,7 @@ jobs:
           fi
 
           previous_version="${last_tag#v}"
-          custom_version="${{ inputs.custom_version }}"
+          custom_version="${INPUT_VERSION}"
 
           if [[ -n "$custom_version" ]]; then
             if [[ "$custom_version" != v* ]]; then
@@ -148,7 +161,7 @@ jobs:
           else
             IFS='.' read -r major minor patch <<< "$previous_version"
 
-            case "${{ inputs.bump_type }}" in
+            case "${BUMP_TYPE}" in
               patch)
                 patch=$((patch + 1))
                 ;;
@@ -162,7 +175,7 @@ jobs:
                 patch=0
                 ;;
               *)
-                echo "Unsupported bump_type: ${{ inputs.bump_type }}" >&2
+                echo "Unsupported bump_type: ${BUMP_TYPE}" >&2
                 exit 1
                 ;;
             esac
@@ -201,19 +214,29 @@ jobs:
             exit 1
           fi
 
-          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
-          echo "new_version=$new_version" >> "$GITHUB_OUTPUT"
-          echo "has_tag=$has_tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "last_tag=$last_tag"
+            echo "new_version=$new_version"
+            echo "has_tag=$has_tag"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog
         id: changelog
         shell: bash
+        env:
+          PREVIOUS_TAG: ${{ steps.version.outputs.last_tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
+          PREVIOUS_TAG_EXISTS: ${{ steps.version.outputs.has_tag }}
+          OWNER: ${{ github.repository_owner }}
+          VP_VER: ${{ needs.validate-components.outputs.vitals_publisher_version }}
+          EA_VER: ${{ needs.validate-components.outputs.edge_analytics_version }}
+          CU_VER: ${{ needs.validate-components.outputs.clinician_ui_version }}
         run: |
           set -euo pipefail
 
-          last_tag="${{ steps.version.outputs.last_tag }}"
-          new_version="${{ steps.version.outputs.new_version }}"
-          has_tag="${{ steps.version.outputs.has_tag }}"
+          last_tag="${PREVIOUS_TAG}"
+          new_version="${RELEASE_VERSION}"
+          has_tag="${PREVIOUS_TAG_EXISTS}"
           changelog_file="$RUNNER_TEMP/changelog.md"
           sections_dir="$(mktemp -d)"
 
@@ -278,10 +301,8 @@ jobs:
           printf -- "## What's Changed in %s (%s)\n\n" "$new_version" "$(date -u +%F)" > "$changelog_file"
 
           # ── Component bill-of-materials (top of release notes) ────────────
-          OWNER="${{ github.repository_owner }}"
-          VP_VER="${{ needs.validate-components.outputs.vitals_publisher_version }}"
-          EA_VER="${{ needs.validate-components.outputs.edge_analytics_version }}"
-          CU_VER="${{ needs.validate-components.outputs.clinician_ui_version }}"
+          # Backticks in the single-quoted printf formats are Markdown code spans.
+          # shellcheck disable=SC2016
           {
             printf -- '## 📦 Component Versions\n\n'
             printf -- '| Service | GHCR Image |\n'
@@ -305,12 +326,16 @@ jobs:
 
       - name: Append submodule snapshot
         shell: bash
+        env:
+          PREVIOUS_TAG: ${{ steps.version.outputs.last_tag }}
+          PREVIOUS_TAG_EXISTS: ${{ steps.version.outputs.has_tag }}
+          NOTES_FILE: ${{ steps.changelog.outputs.changelog_file }}
         run: |
           set -euo pipefail
 
-          last_tag="${{ steps.version.outputs.last_tag }}"
-          has_tag="${{ steps.version.outputs.has_tag }}"
-          changelog_file="${{ steps.changelog.outputs.changelog_file }}"
+          last_tag="${PREVIOUS_TAG}"
+          has_tag="${PREVIOUS_TAG_EXISTS}"
+          changelog_file="${NOTES_FILE}"
 
           {
             printf -- '\n---\n\n'
@@ -320,6 +345,9 @@ jobs:
 
           # Iterate over every submodule declared in .gitmodules.
           # The config key looks like: submodule.<name>.path <path>
+          # Backticks in the single-quoted printf formats below are Markdown code
+          # spans, and the `a && b || c` fallbacks are intended.
+          # shellcheck disable=SC2016,SC2015
           while IFS=' ' read -r cfg_key submodule_path; do
             submodule_name="${cfg_key#submodule.}"
             submodule_name="${submodule_name%.path}"
@@ -411,10 +439,12 @@ jobs:
 
       - name: Create and push release tag
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
         run: |
           set -euo pipefail
 
-          new_version="${{ steps.version.outputs.new_version }}"
+          new_version="${RELEASE_VERSION}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$new_version" -m "Release $new_version"
@@ -422,14 +452,19 @@ jobs:
 
       - name: Publish GitHub release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
+          NOTES_FILE: ${{ steps.changelog.outputs.changelog_file }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
 
-          new_version="${{ steps.version.outputs.new_version }}"
-          changelog_file="${{ steps.changelog.outputs.changelog_file }}"
+          new_version="${RELEASE_VERSION}"
+          changelog_file="${NOTES_FILE}"
           prerelease_flag=()
 
-          if [[ "${{ inputs.prerelease }}" == 'true' ]]; then
+          if [[ "${PRERELEASE}" == 'true' ]]; then
             prerelease_flag+=(--prerelease)
           fi
 
@@ -443,32 +478,32 @@ jobs:
   # Job 3: Build and push the platform image to GHCR.
   # ─────────────────────────────────────────────────────────────────────────────
   publish-image:
-    name: Publish platform image to GHCR
-    runs-on: ubuntu-latest
+    name: Publish image to GHCR
     needs: release
     if: ${{ !inputs.prerelease }}
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
-
     steps:
-      - name: Checkout at release tag
+      - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release.outputs.new_version }}
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Login to GHCR
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push platform image
+      - name: Build and push image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -477,7 +512,7 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.release.outputs.new_version }}
             ghcr.io/${{ github.repository_owner }}/medtech-platform:latest
           cache-from: type=gha
-          cache-to:   type=gha,mode=max
+          cache-to: type=gha,mode=max
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.release.outputs.new_version }}
@@ -489,25 +524,24 @@ jobs:
   # and verifies the complete vitals → sepsis prediction MQTT flow.
   # ─────────────────────────────────────────────────────────────────────────────
   release-verification:
-    name: Release verification (published image)
-    runs-on: ubuntu-latest
-    needs: [publish-image, release]   # release needed for new_version output
+    name: Release verification
+    needs: [release, publish-image]
     if: ${{ !inputs.prerelease }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-
     permissions:
       contents: read
       packages: read
-
     steps:
       # Checkout at the release tag so .github/actions/smoke-test exists at
       # the correct ref when the composite action is loaded.
-      - name: Checkout at release tag
+      - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release.outputs.new_version }}
+          persist-credentials: false
 
-      - name: Verify the GHCR image
+      - name: Smoke-test the published image
         uses: ./.github/actions/smoke-test
         with:
           image: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.release.outputs.new_version }}

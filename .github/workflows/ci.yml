@@ -1,132 +1,140 @@
-name: CI — MedTech Platform
+name: CI
 
+# Required check for the main ruleset: "CI Status". It always reports, and fails
+# when any job below fails or is cancelled. The nightly run re-checks the pinned
+# GHCR images and contract labels even when main is unchanged.
 on:
-  push:
-    branches: [main, develop]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  # No paths-ignore on pull_request: CI Status is a required check and must
-  # report on every PR, including docs-only ones.
+  # No paths-ignore on pull_request: CI Status must report on every PR,
+  # including docs-only ones.
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   schedule:
-    - cron: '0 2 * * *'
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ── Lint ────────────────────────────────────────────────────────────────────
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint workflows
+        uses: ./.github/actions/lint-workflows
+
   lint:
     name: Lint
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Validate docker-compose syntax
+      - name: Validate Compose files
         run: |
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
 
-      - name: Validate all YAML files in .github/
-        run: |
-          python3 - <<'EOF'
-          import yaml, sys, pathlib
-          errors = []
-          for f in pathlib.Path('.github').rglob('*.yml'):
-              try:
-                  yaml.safe_load(f.read_text())
-              except yaml.YAMLError as e:
-                  errors.append(f"{f}: {e}")
-          if errors:
-              print('\n'.join(errors), file=sys.stderr)
-              sys.exit(1)
-          print(f"✅ All YAML files valid")
-          EOF
-
-      - name: Lint Dockerfile
+      - name: Lint Dockerfile (hadolint)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
 
-  # ── Test ─────────────────────────────────────────────────────────────────────
   test:
-    name: Test
-    runs-on: ubuntu-latest
-    needs: [lint]
-
+    name: Unit tests
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.11'
+          persist-credentials: false
 
-      - name: Install test dependencies
-        run: pip install -r tests/scenarios/requirements.txt
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          requirements: tests/scenarios/requirements.txt
 
-      - name: Scenarios load
+      - name: Check that scenarios load
         run: pytest tests/scenarios --collect-only -q
 
-      - name: Latency check and schema download
+      - name: Run latency check and schema download tests
         run: pytest tests/scenarios/test_latency_check.py tests/scenarios/test_contract.py -q
 
-      - name: Validate compose override merges cleanly
-        run: |
-          # Ensure build override is compatible with the base compose file
-          docker compose \
-            -f docker-compose.yml \
-            -f docker-compose.build.yml \
-            config --quiet
-
-  # ── Security ─────────────────────────────────────────────────────────────────
   security:
     name: Security scan
-    runs-on: ubuntu-latest
     needs: lint
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Check for hardcoded secrets in compose files
+      - name: Check for hardcoded secrets in Compose files
         run: |
           if grep -rEn "(password|secret|api_key)\s*[:=]\s*['\"][^'\"]{8,}" \
             docker-compose.yml docker-compose.build.yml 2>/dev/null; then
             echo "::warning::Possible hardcoded secret detected in compose files"
           fi
 
-      - name: Run Trivy vulnerability scan on Dockerfile
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+      - name: Scan Dockerfile and config (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
           severity: HIGH,CRITICAL
-          exit-code: '1'
+          exit-code: "1"
           trivyignores: .trivyignore
           format: table
 
-  # ── Release verification ─────────────────────────────────────────────────────────────
+  # Builds the platform image and runs the shipped stack from the pinned GHCR
+  # service images, the same check release.yml runs on the published image.
   release-verification:
     name: Release verification
-    runs-on: ubuntu-latest
     needs: [lint, test]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-
+    permissions:
+      contents: read
+      packages: read # pull the pinned service images from GHCR
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Authenticate so the composite action can pull the pinned service images
-      # from GHCR (vitals-publisher, edge-analytics, clinician-ui).
-      - name: Login to GHCR
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build platform image (local, not pushed)
+      - name: Build image (local)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -134,39 +142,34 @@ jobs:
           load: true
           tags: medtech-platform:ci
           cache-from: type=gha
-          cache-to:   type=gha,mode=max
+          cache-to: type=gha,mode=max
 
-      # registry-token is intentionally omitted — the runner is already
-      # authenticated from the Login step above.
-      - name: Verify the released images
+      # registry-token is omitted: the runner is already logged in to GHCR.
+      - name: Smoke-test the image
         uses: ./.github/actions/smoke-test
         with:
           image: medtech-platform:ci
 
-  # ── E2E tests ────────────────────────────────────────────────────────────
   # Tests the service commits the submodules point at, built from source, so a
   # milestone candidate is proven before any service is released (docs/releasing.md).
   e2e-tests:
     name: E2E tests
-    runs-on: ubuntu-latest
     needs: [lint, test]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository with submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
         with:
-          python-version: '3.11'
+          requirements: tests/scenarios/requirements.txt
 
-      - name: Install test dependencies
-        run: pip install -r tests/scenarios/requirements.txt
-
-      - name: Cache the contract schemas
+      - name: Cache contract schemas
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .contract-schemas
@@ -175,10 +178,10 @@ jobs:
       - name: Start the platform stack from source
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
-      - name: Shipped stack scenarios
+      - name: Run shipped stack scenarios
         run: tests/scenarios/smoke.sh
 
-      - name: Platform logs on failure
+      - name: Dump platform logs on failure
         if: failure()
         run: docker compose logs --no-color
 
@@ -186,7 +189,7 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-      - name: Whole-system behaviour and faults (publisher, edge, UI and cloud)
+      - name: Run whole-system behaviour and fault scenarios
         run: tests/scenarios/run.sh
 
       - name: Upload scenario logs
@@ -196,60 +199,72 @@ jobs:
           name: scenario-logs
           path: scenario-logs/
           if-no-files-found: ignore
+          retention-days: 14
 
-  # ── Contract labels (ADR 0003) ──────────────────────────────────────────────
-  # The grouped cd-managed images must agree on contract MAJOR. Images released
-  # before the org.medtech.contract.version label existed only warn.
+  # ADR 0003: the grouped cd-managed images must agree on contract MAJOR. Images
+  # released before the org.medtech.contract.version label existed only warn.
   contract-labels:
     name: Contract labels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
-      packages: read
-
+      packages: read # read image labels from GHCR
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Login to GHCR
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Unit tests
-        run: pip install pytest && pytest tests/test_contract_labels.py -q
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          packages: pytest
+
+      - name: Run unit tests
+        run: pytest tests/test_contract_labels.py -q
 
       - name: Compare image contract labels
         run: python3 scripts/check_contract_labels.py
 
-  # ── Contract pins ───────────────────────────────────────────────────────────
   # The contract is one versioned unit: the platform pin and every submodule pin
   # (vitals and predictions) must name the same tag.
   contract-pins:
     name: Contract pins
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository with submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - name: Unit tests
-        run: pip install pytest && pytest tests/test_contract_pins.py -q
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          packages: pytest
+
+      - name: Run unit tests
+        run: pytest tests/test_contract_pins.py -q
 
       - name: Compare contract pins across repo and submodules
         run: python3 scripts/check_contract_pins.py
 
-  # Aggregate gate: the single required check for branch rulesets. Lists every
+  # Aggregate gate: the single required check for the main ruleset. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins]
-    runs-on: ubuntu-latest
+    needs: [workflow-lint, lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins]
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
     steps:
