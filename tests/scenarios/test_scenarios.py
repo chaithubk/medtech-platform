@@ -118,7 +118,7 @@ def test_a_crashed_edge_is_reported_and_its_risk_withdrawn(bus):
 
 # ── Postgres upgrade ─────────────────────────────────────────────────────────
 def test_the_new_api_upgrades_the_previous_database(bus):
-    # The previous API gave up on the late broker, so give it a fresh start.
+    # A fresh start, so the previous API subscribes through a bridge that is already connected.
     compose("restart", "-t", "2", "cloud-prev")
     wait_for("the previous API", lambda: get(f"{CLOUD_PREV}/health"), 60)
 

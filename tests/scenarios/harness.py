@@ -171,11 +171,17 @@ class Message(NamedTuple):
     retained: bool
 
 
+def mqtt_password(user):
+    """The password the scenario stack provisioned for a broker account."""
+    path = f"/var/lib/medtech/mqtt/{user}.pw"
+    return compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "cat", "broker-provision", path).strip()
+
+
 class Bus:
     """The vitals writer unless the real publisher runs, and a record of the bus."""
 
-    def __init__(self, username=None, password=None):
-        """Connect anonymously, as the scenario broker allows, or with a broker account."""
+    def __init__(self, username, password, writer=None):
+        """Read as one broker account. ``writer`` is the (account, password) that sends vitals."""
         self.version = VERSION
         self.messages = []
         self.vitals = []
@@ -185,19 +191,43 @@ class Bus:
         self.alarm_events = []
         self.connected = threading.Event()
         self._last_ts = 0
-        self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-        self._client.on_connect = self._on_connect
-        self._client.on_disconnect = lambda *_: self.connected.clear()
+        self._lock = threading.Lock()
+        self._up = {}
+        self._client = self._start(username, password, self._on_connect)
         self._client.on_message = self._on_message
-        self._client.reconnect_delay_set(1, 2)
-        if username:
-            self._client.username_pw_set(username, password)
-        self._client.connect_async("127.0.0.1", MQTT_PORT)
-        self._client.loop_start()
+        self._writer = self._client if writer is None else self._start(*writer)
 
-    def _on_connect(self, client, *_):
+    def _start(self, username, password, subscribe=None):
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        self._up[client] = False
+
+        def on_connect(client, _userdata, _flags, reason_code, _properties):
+            if reason_code.is_failure:
+                return
+            if subscribe:
+                subscribe(client)
+            self._mark(client, True)
+
+        client.on_connect = on_connect
+        client.on_disconnect = lambda client, *_: self._mark(client, False)
+        client.reconnect_delay_set(1, 2)
+        client.username_pw_set(username, password)
+        client.connect_async("127.0.0.1", MQTT_PORT)
+        client.loop_start()
+        return client
+
+    def _mark(self, client, up):
+        """``connected`` is set while every client of the bus is connected."""
+        with self._lock:
+            self._up[client] = up
+            if all(self._up.values()):
+                self.connected.set()
+            else:
+                self.connected.clear()
+
+    @staticmethod
+    def _on_connect(client):
         client.subscribe([(VITALS, 1), (PREDICTIONS, 1), (STATUS, 1), (ALARM_STATE, 1), (ALARM_EVENTS, 1)])
-        self.connected.set()
 
     def _on_message(self, _client, _userdata, msg):
         self.messages.append(Message(msg.topic, msg.payload, time.time() * 1000, msg.retain))
@@ -215,8 +245,9 @@ class Bus:
             self.predictions.append(payload)
 
     def close(self):
-        self._client.disconnect()
-        self._client.loop_stop()
+        for client in {self._client, self._writer}:
+            client.disconnect()
+            client.loop_stop()
 
     def vital(self, patient, base=HEALTHY, **overrides):
         """A contract-valid sample, 200 ms after the previous one unless given a timestamp."""
@@ -232,7 +263,7 @@ class Bus:
         }
 
     def send_raw(self, payload):
-        info = self._client.publish(VITALS, payload, qos=1)
+        info = self._writer.publish(VITALS, payload, qos=1)
         info.wait_for_publish(5)
         assert info.is_published(), "broker did not acknowledge the sample"
 

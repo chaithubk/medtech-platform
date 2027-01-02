@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Fail when the Compose broker config drifts from the device's.
 
-docker-compose.yml carries the device-os broker files as Compose configs. The ACL must be
+docker-compose.yml (the shipped stack) and tests/scenarios/docker-compose.yml (the fault
+scenarios) carry the device-os broker files as Compose configs. In each, the ACL must be
 byte-identical to medtech.acl of the latest device-os release, and mosquitto.conf must
 equal the device's except for the lines in COMPOSE_CHANGES.
 
-    python3 scripts/check_broker_parity.py [--compose docker-compose.yml]
+    python3 scripts/check_broker_parity.py [--compose FILE ...]
 
 GH_TOKEN (or GITHUB_TOKEN), if set, is sent to api.github.com only.
 """
@@ -51,7 +52,7 @@ def compare(compose: Mapping[str, str], device: Mapping[str, str]) -> List[str]:
             lines = [new if line == old else line for line in lines]
         expected = "\n".join(lines) + ("\n" if device[name].endswith("\n") else "")
         if compose.get(name, "") != expected:
-            errors.append(f"configs.{name} in docker-compose.yml differs from device-os {filename}")
+            errors.append(f"configs.{name} differs from device-os {filename}")
     return errors
 
 
@@ -66,21 +67,24 @@ def _get(url: str) -> bytes:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--compose", default="docker-compose.yml")
+    parser.add_argument("--compose", action="append", help="default: both Compose files above")
     args = parser.parse_args()
+    files = args.compose or ["docker-compose.yml", "tests/scenarios/docker-compose.yml"]
 
-    with open(args.compose, encoding="utf-8") as fh:
-        compose = compose_configs(fh.read())
     tag = json.loads(_get(f"https://api.github.com/repos/{OWNER}/{DEVICE_REPO}/releases/latest"))["tag_name"]
     device = {
         name: _get(f"https://raw.githubusercontent.com/{OWNER}/{DEVICE_REPO}/{tag}/{DEVICE_DIR}/{filename}").decode()
         for name, filename in FILES.items()
     }
-    errors = compare(compose, device)
+    errors = []
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            found = compare(compose_configs(fh.read()), device)
+        errors += [f"{path}: {error}" for error in found]
+        if not found:
+            print(f"{path}: broker config matches {DEVICE_REPO} {tag} ({', '.join(FILES.values())})")
     for error in errors:
         print(f"::error::{error}")
-    if not errors:
-        print(f"Compose broker config matches {DEVICE_REPO} {tag} ({', '.join(FILES.values())})")
     return 1 if errors else 0
 
 

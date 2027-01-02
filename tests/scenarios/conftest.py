@@ -1,6 +1,6 @@
 import pytest
 
-from harness import Bus, compose, start_postgres
+from harness import Bus, compose, mqtt_password, start_postgres
 
 
 def pytest_configure(config):
@@ -16,6 +16,7 @@ def stack():
 
 @pytest.fixture(scope="session")
 def bus(stack):
-    bus = Bus()
+    # Reads everything as clinician-ui and sends vitals as vitals-publisher, as the ACL allows.
+    bus = Bus("clinician-ui", mqtt_password("clinician-ui"), ("vitals-publisher", mqtt_password("vitals-publisher")))
     yield bus
     bus.close()
