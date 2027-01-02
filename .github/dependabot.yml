@@ -14,7 +14,7 @@ updates:
     commit-message:
       prefix: ci
 
-  # Dockerfile. A new Alpine version also needs new package versions in the apk line.
+  # Dockerfile
   - package-ecosystem: docker
     directory: /
     schedule:

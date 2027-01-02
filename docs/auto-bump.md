@@ -29,7 +29,7 @@ flowchart TD
 Dependabot opens these pull requests, and their CI starts without a token:
 
 - **Cloud version:** checked every weekday. The scenarios build the release named in `tests/scenarios/cloud/docker-compose.yml`.
-- **Alpine base image:** checked monthly. A new Alpine version also needs new package versions in the `apk` line of the `Dockerfile`; push them to the same pull request.
+- **Alpine base image:** checked monthly. **Release verification** builds the image and runs its Compose check. The `Dockerfile` sets minimum package versions, so a new Alpine version brings its own.
 
 ## Token
 
