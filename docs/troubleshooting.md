@@ -74,6 +74,7 @@ Use these commands instead of `docker exec medtech-platform ...`:
 
 ```bash
 # Runtime service logs
+docker logs -f mqtt-broker
 docker logs -f vitals-publisher
 docker logs -f edge-analytics
 docker logs -f clinician-ui
