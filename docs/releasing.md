@@ -89,8 +89,20 @@ image: ghcr.io/chaithubk/medtech-clinician-ui:v1.5.0      # cd-managed
 | `validate-components` | Reads `docker-compose.yml`, rejects any service still on `:latest`, and verifies every pinned GHCR image is pullable. Outputs the three component versions for the release notes. |
 | `plan` | Runs on `main` only. Computes the next semver tag (or uses `custom_version`), generates a categorised changelog from conventional commits, and appends a component Bill of Materials and submodule snapshot. |
 | `publish-image` | Builds the platform image and pushes it under its version tag. |
-| `release-verification` | Runs the `@smoke` scenarios on the published image. |
-| `release` | Creates the Git tag and the GitHub Release, then points `:latest` at the verified image. Does not run if verification failed. A pre-release has no image, so it runs straight after `plan`. |
+| `release-verification` | Runs the `@smoke` scenarios on the published image, then writes its SPDX 2.2 SBOM. |
+| `release` | Creates the Git tag and the GitHub Release with `docker-compose.yml` and the SBOM attached, then points `:latest` at the verified image. Does not run if verification failed. A pre-release has no image, so it runs straight after `plan` and attaches no SBOM. |
+
+### SBOM
+
+Each release has `medtech-platform-<version>.spdx.json` attached. It lists every package in
+the platform image and the image digest. The service images it starts are not in it. The
+[`generate-sbom`](../.github/actions/generate-sbom/action.yml) action writes it and also runs
+in every PR (**Release verification**, artifact `platform-sbom`).
+
+```bash
+gh release download v1.2.3 --repo chaithubk/medtech-platform --pattern '*.spdx.json'
+jq -r '.packages[] | "\(.name) \(.versionInfo)"' medtech-platform-v1.2.3.spdx.json
+```
 
 ### Version bump rules
 
@@ -124,7 +136,7 @@ This ensures every platform release has a traceable, immutable Bill of Materials
 [ ] All bump PRs from CD Sync are merged and CI is green on main
 [ ] docker-compose.yml has semver tags for all three services (not :latest)
 [ ] Release workflow triggered with correct bump_type
-[ ] GitHub Release published with correct tag and changelog
+[ ] GitHub Release published with correct tag, changelog and SBOM
 ```
 
 ---
