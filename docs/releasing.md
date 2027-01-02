@@ -87,11 +87,41 @@ image: ghcr.io/chaithubk/medtech-clinician-ui:v1.5.0      # cd-managed
 | Job | Purpose |
 |---|---|
 | `validate-components` | Reads `docker-compose.yml`, rejects any service still on `:latest`, and verifies every pinned GHCR image is pullable. Outputs the three component versions for the release notes. |
-| `plan` | Runs on `main` only. Computes the next semver tag (or uses `custom_version`), generates a categorised changelog from conventional commits, and appends a component Bill of Materials and submodule snapshot. |
+| `plan` | Runs on `main` only. Computes the next semver tag (or uses `custom_version`), writes the [release notes](#release-notes) with the component versions, and appends the submodule snapshot. |
 | `publish-image` | Builds the platform image and pushes it under its version tag. |
 | `release-verification` | Runs the `@smoke` scenarios on the published image, then writes its SPDX 2.2 SBOM. |
 | `vulnerability-report` | Lists the known vulnerabilities in the published image that have a fix. Report only: the release does not wait for it. |
 | `release` | Creates the Git tag and the GitHub Release with `docker-compose.yml` and the SBOM attached, then points `:latest` at the verified image. Does not run if verification failed. A pre-release has no image, so it runs straight after `plan` and attaches no SBOM. |
+
+### Release notes
+
+All medtech repos publish the same layout: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+sections, filled from [Conventional Commits](https://www.conventionalcommits.org/en/1.0.0/) by
+[git-cliff](https://git-cliff.org). The title is `Release vX.Y.Z`. The body starts with the
+version and date and ends with a comparison link.
+
+| Commit | Section |
+|---|---|
+| `!` after the type, or a `BREAKING CHANGE:` footer | Breaking changes, with the footer text |
+| `feat` | Added |
+| `perf`, `refactor`, `revert` | Changed |
+| `fix` | Fixed |
+| scope `security` on `feat`, `fix`, `perf`, `refactor` | Security |
+| scope `deps`, or a Dependabot bump | Dependencies |
+| `docs` | Documentation |
+| `build`, `chore`, `ci`, `style`, `test`, and fixes scoped `ci`, `cd`, `test`, `e2e` or `smoke` | Maintenance |
+| anything else | Other |
+
+- The [`release-notes`](../.github/actions/release-notes/action.yml) action and its `cliff.toml`
+  are the same in every repo except the contract. Change them in all repos together.
+- medtech-telemetry-contract writes its `CHANGELOG.md` by hand, because each entry needs a
+  compatibility class and migration steps. Its release copies that entry.
+- To preview, install `git-cliff` and run:
+
+```bash
+GITHUB_REPOSITORY=chaithubk/medtech-platform \
+  git-cliff --config .github/actions/release-notes/cliff.toml --unreleased --tag v1.2.3
+```
 
 ### SBOM
 
@@ -147,7 +177,7 @@ This ensures every platform release has a traceable, immutable Bill of Materials
 [ ] All bump PRs from CD Sync are merged and CI is green on main
 [ ] docker-compose.yml has semver tags for all three services (not :latest)
 [ ] Release workflow triggered with correct bump_type
-[ ] GitHub Release published with correct tag, changelog and SBOM
+[ ] GitHub Release published with correct tag, release notes and SBOM
 ```
 
 ---
