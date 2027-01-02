@@ -80,6 +80,9 @@ jobs:
       - name: Run latency check and schema download tests
         run: pytest tests/scenarios/test_latency_check.py tests/scenarios/test_contract.py -q
 
+      - name: Run vulnerability issue tests
+        run: pytest tests/test_vulnerability_issue.py -q
+
   security:
     name: Security scan
     needs: lint

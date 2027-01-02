@@ -110,6 +110,11 @@ the Alpine packages. A release does the same for the published image.
 The fixes to make are listed on the **Summary** page of the run, and in the artifact `vulnerability-report`
 of a release. It reports only and blocks nothing. To change that, see `vulnerability-report` in `release.yml`.
 
+New vulnerabilities also turn up after a release. [`vulnerability-scan.yml`](../.github/workflows/vulnerability-scan.yml)
+scans the latest released image of every repo each day at 05:00 UTC. It keeps one issue here, labelled
+`vulnerability-scan` and assigned to the repository owner, with the critical and high ones that have a fix.
+New ones arrive as a comment, so GitHub sends a notification only when there is something new.
+
 ### Version bump rules
 
 - `patch` → `v1.2.3` becomes `v1.2.4`
