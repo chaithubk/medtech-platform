@@ -1,4 +1,4 @@
-name: CD — Sync GHCR Images
+name: Sync Images
 
 # Queries the GitHub Releases API for each service repo, detects version
 # drift against what is pinned in docker-compose.yml, and opens at most
@@ -35,14 +35,22 @@ on:
     branches: [main]
 
 permissions:
-  contents: write        # push bump branches
-  packages: read         # pull from GHCR to verify images
-  pull-requests: write   # open PRs
+  contents: read
+
+# One sync at a time: both jobs push cd/bump-* branches and open PRs.
+concurrency:
+  group: cd-sync-images
+  cancel-in-progress: false
 
 jobs:
   sync:
-    name: Detect drift & open grouped bump PR
-    runs-on: ubuntu-latest
+    name: Detect drift and open grouped bump PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write      # push bump branches
+      packages: read       # pull from GHCR to verify images
+      pull-requests: write # open PRs
     if: >
       github.event_name != 'pull_request' ||
       (
@@ -51,7 +59,8 @@ jobs:
       )
 
     steps:
-      - name: Checkout platform repo
+      # Credentials stay on the checkout: this job pushes the bump branch.
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use CD_PAT when available so the workflow can open PRs even
@@ -60,7 +69,7 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Login to GHCR
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -94,8 +103,10 @@ jobs:
 
           if [[ -n "${OPEN_BUMPS}" ]]; then
             echo "| Queue | ⏳ existing bump PR already open |" >> "$GITHUB_STEP_SUMMARY"
-            echo "An image bump PR is already open. Leaving queue unchanged:" >> "$GITHUB_STEP_SUMMARY"
-            echo "${OPEN_BUMPS}" >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "An image bump PR is already open. Leaving queue unchanged:"
+              echo "${OPEN_BUMPS}"
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "Existing bump PR detected; skipping new PR creation in this run."
             exit 0
           fi
@@ -179,7 +190,8 @@ jobs:
             TITLE_PARTS+=("${SERVICE} ${LATEST}")
           done
 
-          TITLE="chore(cd): bump images — $(IFS=,; echo "${TITLE_PARTS[*]}" | sed 's/,/, /g')"
+          TITLE_LIST="$(IFS=,; echo "${TITLE_PARTS[*]}")"
+          TITLE="chore(cd): bump images — ${TITLE_LIST//,/, }"
 
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -229,7 +241,11 @@ jobs:
 
   bump-submodules:
     name: Bump submodule pointers to latest main
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write      # push the submodule bump branch
+      pull-requests: write # open the PR
     # Only triggered when a cd/bump-* PR is merged into main.
     # The gate step then checks whether all three service images are current
     # before opening the submodule PR — so partial merges are safe.
@@ -242,7 +258,8 @@ jobs:
       )
 
     steps:
-      - name: Checkout platform repo with submodules
+      # Credentials stay on the checkout: this job pushes the bump branch.
+      - name: Check out repository with submodules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.CD_PAT || secrets.GITHUB_TOKEN }}
