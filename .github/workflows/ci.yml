@@ -94,8 +94,9 @@ jobs:
       - name: Check for hardcoded secrets in Compose files
         run: |
           if grep -rEn "(password|secret|api_key)\s*[:=]\s*['\"][^'\"]{8,}" \
-            docker-compose.yml docker-compose.build.yml 2>/dev/null; then
-            echo "::warning::Possible hardcoded secret detected in compose files"
+            docker-compose.yml docker-compose.build.yml; then
+            echo "::error::Hardcoded secret in a Compose file"
+            exit 1
           fi
 
       - name: Scan Dockerfile and config (Trivy)

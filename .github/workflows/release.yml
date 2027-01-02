@@ -105,23 +105,27 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Job 2: Version, changelog, tag, and publish the platform release.
+  # Job 2: Version and changelog. Nothing is tagged or published yet.
   # ─────────────────────────────────────────────────────────────────────────────
-  release:
-    name: Create GitHub release
+  plan:
+    name: Plan release
     needs: validate-components
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write # push the tag and create the release
     outputs:
       new_version: ${{ steps.version.outputs.new_version }}
     steps:
-      # Credentials stay on the checkout: this job pushes the release tag.
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are cut from main only (ran on ${GITHUB_REF})."
+          exit 1
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           submodules: recursive
 
       - name: Fetch full submodule history
@@ -437,10 +441,113 @@ jobs:
 
           done < <(git config --file .gitmodules --get-regexp 'submodule\..*\.path')
 
+      - name: Upload the changelog
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-changelog
+          path: ${{ steps.changelog.outputs.changelog_file }}
+          retention-days: 30
+          if-no-files-found: error
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Job 3: Build the platform image and push it under its version tag only.
+  # ─────────────────────────────────────────────────────────────────────────────
+  publish-image:
+    name: Publish image to GHCR
+    needs: plan
+    if: ${{ !inputs.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.plan.outputs.new_version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.plan.outputs.new_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Job 4: Verify the published platform image end-to-end.
+  # Pulls the GHCR image, starts the full stack via the bundled compose file,
+  # and verifies the complete vitals → sepsis prediction MQTT flow.
+  # ─────────────────────────────────────────────────────────────────────────────
+  release-verification:
+    name: Release verification
+    needs: [plan, publish-image]
+    if: ${{ !inputs.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Smoke-test the published image
+        uses: ./.github/actions/smoke-test
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.plan.outputs.new_version }}
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Job 5: Tag, publish the GitHub release and move :latest. Runs only after the
+  # published image passed verification.
+  # ─────────────────────────────────────────────────────────────────────────────
+  release:
+    name: Create GitHub release
+    needs: [plan, publish-image, release-verification]
+    # A pre-release has no image, so its image jobs are skipped.
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && (needs.release-verification.result == 'success'
+      || (inputs.prerelease && needs.release-verification.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the tag and create the release
+      packages: write # move the latest tag
+    steps:
+      # Credentials stay on the checkout: this job pushes the release tag.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the changelog
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-changelog
+          path: ${{ runner.temp }}
+
       - name: Create and push release tag
         shell: bash
         env:
-          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
+          RELEASE_VERSION: ${{ needs.plan.outputs.new_version }}
         run: |
           set -euo pipefail
 
@@ -454,8 +561,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
-          NOTES_FILE: ${{ steps.changelog.outputs.changelog_file }}
+          RELEASE_VERSION: ${{ needs.plan.outputs.new_version }}
+          NOTES_FILE: ${{ runner.temp }}/changelog.md
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
@@ -474,75 +581,18 @@ jobs:
             "${prerelease_flag[@]}" \
             docker-compose.yml
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Job 3: Build and push the platform image to GHCR.
-  # ─────────────────────────────────────────────────────────────────────────────
-  publish-image:
-    name: Publish image to GHCR
-    needs: release
-    if: ${{ !inputs.prerelease }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Check out release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release.outputs.new_version }}
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
       - name: Log in to GHCR
+        if: ${{ !inputs.prerelease }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.release.outputs.new_version }}
-            ghcr.io/${{ github.repository_owner }}/medtech-platform:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.release.outputs.new_version }}
-            org.opencontainers.image.revision=${{ github.sha }}
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Job 4: Verify the published platform image end-to-end.
-  # Pulls the GHCR image, starts the full stack via the bundled compose file,
-  # and verifies the complete vitals → sepsis prediction MQTT flow.
-  # ─────────────────────────────────────────────────────────────────────────────
-  release-verification:
-    name: Release verification
-    needs: [release, publish-image]
-    if: ${{ !inputs.prerelease }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      # Checkout at the release tag so .github/actions/smoke-test exists at
-      # the correct ref when the composite action is loaded.
-      - name: Check out release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release.outputs.new_version }}
-          persist-credentials: false
-
-      - name: Smoke-test the published image
-        uses: ./.github/actions/smoke-test
-        with:
-          image: ghcr.io/${{ github.repository_owner }}/medtech-platform:${{ needs.release.outputs.new_version }}
-          registry-token: ${{ secrets.GITHUB_TOKEN }}
+      # Same manifest, new tag: latest is exactly the image that was verified.
+      - name: Point latest at the verified image
+        if: ${{ !inputs.prerelease }}
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/medtech-platform
+          NEW_VERSION: ${{ needs.plan.outputs.new_version }}
+        run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:${NEW_VERSION}"
