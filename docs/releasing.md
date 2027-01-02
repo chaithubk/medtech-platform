@@ -87,7 +87,10 @@ image: ghcr.io/chaithubk/medtech-clinician-ui:v1.5.0      # cd-managed
 | Job | Purpose |
 |---|---|
 | `validate-components` | Reads `docker-compose.yml`, rejects any service still on `:latest`, and verifies every pinned GHCR image is pullable. Outputs the three component versions for the release notes. |
-| `release` | Computes the next semver tag (or uses `custom_version`), generates a categorised changelog from conventional commits, appends a component Bill of Materials and submodule snapshot, creates a Git tag, and publishes a GitHub Release. |
+| `plan` | Runs on `main` only. Computes the next semver tag (or uses `custom_version`), generates a categorised changelog from conventional commits, and appends a component Bill of Materials and submodule snapshot. |
+| `publish-image` | Builds the platform image and pushes it under its version tag. |
+| `release-verification` | Runs the `@smoke` scenarios on the published image. |
+| `release` | Creates the Git tag and the GitHub Release, then points `:latest` at the verified image. Does not run if verification failed. A pre-release has no image, so it runs straight after `plan`. |
 
 ### Version bump rules
 
