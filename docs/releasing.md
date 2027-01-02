@@ -95,13 +95,13 @@ image: ghcr.io/chaithubk/medtech-clinician-ui:v1.5.0      # cd-managed
 ### SBOM
 
 Each release has `medtech-platform-<version>.spdx.json` attached. It lists every package in
-the platform image and the image digest. The service images it starts are not in it. The
+the platform image and the image digest, for audit tools and scanners. The same list for people is
+`medtech-platform-<version>.packages.txt`. The service images it starts are not in it. The
 [`generate-sbom`](../.github/actions/generate-sbom/action.yml) action writes it and also runs
 in every PR (**Release verification**, artifact `platform-sbom`).
 
 ```bash
-gh release download v1.2.3 --repo chaithubk/medtech-platform --pattern '*.spdx.json'
-jq -r '.packages[] | "\(.name) \(.versionInfo)"' medtech-platform-v1.2.3.spdx.json
+gh release download v1.2.3 --repo chaithubk/medtech-platform --pattern '*.packages.txt'
 ```
 
 ### Version bump rules
