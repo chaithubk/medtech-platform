@@ -282,12 +282,38 @@ jobs:
       - name: Compare contract pins across repo and submodules
         run: python3 scripts/check_contract_pins.py
 
+  # Device-os #135: the services run Python 3.14 and NumPy 2 while the device stays on
+  # scarthgap's 3.12 and 1.26. Only the drift runtime-drift.toml allows, each entry tied to
+  # an open device-os issue, passes; an image bump that widens the gap fails here.
+  runtime-drift:
+    name: Runtime drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python environment
+        uses: ./.github/actions/setup-python-env
+        with:
+          packages: pytest
+
+      - name: Run unit tests
+        run: pytest tests/test_runtime_drift.py -q
+
+      - name: Compare service and device runtimes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_runtime_drift.py
+
   # Aggregate gate: the single required check for the main ruleset. Lists every
   # job in this workflow; skipped jobs count as passed, failed/cancelled do not.
   ci-status:
     name: CI Status
     if: always()
-    needs: [workflow-lint, lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins]
+    needs: [workflow-lint, lint, test, security, release-verification, e2e-tests, contract-labels, contract-pins, runtime-drift]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
