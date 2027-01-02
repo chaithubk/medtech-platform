@@ -90,6 +90,7 @@ image: ghcr.io/chaithubk/medtech-clinician-ui:v1.5.0      # cd-managed
 | `plan` | Runs on `main` only. Computes the next semver tag (or uses `custom_version`), generates a categorised changelog from conventional commits, and appends a component Bill of Materials and submodule snapshot. |
 | `publish-image` | Builds the platform image and pushes it under its version tag. |
 | `release-verification` | Runs the `@smoke` scenarios on the published image, then writes its SPDX 2.2 SBOM. |
+| `vulnerability-report` | Lists the known vulnerabilities in the published image that have a fix. Report only: the release does not wait for it. |
 | `release` | Creates the Git tag and the GitHub Release with `docker-compose.yml` and the SBOM attached, then points `:latest` at the verified image. Does not run if verification failed. A pre-release has no image, so it runs straight after `plan` and attaches no SBOM. |
 
 ### SBOM
@@ -103,6 +104,11 @@ in every PR (**Release verification**, artifact `platform-sbom`).
 ```bash
 gh release download v1.2.3 --repo chaithubk/medtech-platform --pattern '*.packages.txt'
 ```
+
+CI then checks the SBOM for known vulnerabilities with Grype (`.github/actions/scan-sbom`), including
+the Alpine packages. A release does the same for the published image.
+The fixes to make are listed on the **Summary** page of the run, and in the artifact `vulnerability-report`
+of a release. It reports only and blocks nothing. To change that, see `vulnerability-report` in `release.yml`.
 
 ### Version bump rules
 
