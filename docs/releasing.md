@@ -10,8 +10,8 @@ No manual version editing is required — the pipelines handle all version bumpi
 A candidate is a set of service commits, not a tag. The service `Release` workflows publish
 no image for a pre-release, and an `-rc` tag would break their next version calculation.
 
-1. Open a draft PR that points the submodules at the candidate commits. Set `CLOUD_REF` in
-   [`tests/scenarios/cloud-ref.env`](../tests/scenarios/cloud-ref.env) if cloud changed.
+1. Open a draft PR that points the submodules at the candidate commits. If cloud changed, replace the
+   image tag in [`tests/scenarios/cloud/docker-compose.yml`](../tests/scenarios/cloud/docker-compose.yml) with its commit.
 2. The **E2E tests** CI job builds those commits and runs the `@smoke` scenarios
    ([`features/shipped_stack.feature`](../tests/scenarios/features/shipped_stack.feature))
    on the shipped compose file, then the other scenarios: start-up, recovery and upgrade faults, and the behaviour users

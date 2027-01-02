@@ -10,8 +10,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="${SCENARIO_LOG_DIR:-scenario-logs}"
 WORK="$(mktemp -d)"
 mkdir -p "$LOG_DIR"
-# shellcheck source=cloud-ref.env
-source "$HERE/cloud-ref.env"
+CLOUD_REF="$(sed -n 's/^ *image: .*medtech-telemetry-cloud://p' "$HERE/cloud/docker-compose.yml")"
+# The cloud version whose database the upgrade scenario starts from. Predates the first release.
+CLOUD_PREV_REF=7ec0d0c0bc30c5b5d01399c07d34919f1c935527
 
 for name in CLOUD:"$CLOUD_REF" CLOUD_PREV:"$CLOUD_PREV_REF"; do
   dir="$WORK/${name%%:*}"

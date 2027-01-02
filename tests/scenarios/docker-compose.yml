@@ -1,5 +1,5 @@
 # Fault scenarios for a milestone candidate: services are built from the submodules
-# and from the cloud commits in cloud-ref.env, so nothing has to be released first.
+# and from the cloud versions in run.sh, so nothing has to be released first.
 # Run it with tests/scenarios/run.sh.
 #
 # The broker is a separate service (the publisher image bundles its own) so a test

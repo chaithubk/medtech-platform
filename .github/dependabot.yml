@@ -1,4 +1,5 @@
-# Actions are pinned to commits, so they only move through these pull requests.
+# Actions, the base image and the cloud version are pinned, so they only move through these
+# pull requests.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,3 +13,23 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+
+  # Dockerfile. A new Alpine version also needs new package versions in the apk line.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+
+  # The medtech-telemetry-cloud release that the scenarios test.
+  - package-ecosystem: docker-compose
+    directory: /tests/scenarios/cloud
+    schedule:
+      interval: daily
+    # Dependabot waits 3 days after a release by default. This image is our own.
+    cooldown:
+      exclude: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
