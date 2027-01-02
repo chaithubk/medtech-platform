@@ -105,7 +105,7 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Job 2: Version and changelog. Nothing is tagged or published yet.
+  # Job 2: Version and release notes. Nothing is tagged or published yet.
   # ─────────────────────────────────────────────────────────────────────────────
   plan:
     name: Plan release
@@ -224,116 +224,28 @@ jobs:
             echo "has_tag=$has_tag"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Generate changelog
-        id: changelog
-        shell: bash
-        env:
-          PREVIOUS_TAG: ${{ steps.version.outputs.last_tag }}
-          RELEASE_VERSION: ${{ steps.version.outputs.new_version }}
-          PREVIOUS_TAG_EXISTS: ${{ steps.version.outputs.has_tag }}
-          OWNER: ${{ github.repository_owner }}
-          VP_VER: ${{ needs.validate-components.outputs.vitals_publisher_version }}
-          EA_VER: ${{ needs.validate-components.outputs.edge_analytics_version }}
-          CU_VER: ${{ needs.validate-components.outputs.clinician_ui_version }}
-        run: |
-          set -euo pipefail
+      - name: Write the release notes
+        uses: ./.github/actions/release-notes
+        with:
+          version: ${{ steps.version.outputs.new_version }}
+          output: ${{ runner.temp }}/release-notes.md
+          details: |
+            > Alarms are visual only, with no sound. Educational demo, not for clinical use.
 
-          last_tag="${PREVIOUS_TAG}"
-          new_version="${RELEASE_VERSION}"
-          has_tag="${PREVIOUS_TAG_EXISTS}"
-          changelog_file="$RUNNER_TEMP/changelog.md"
-          sections_dir="$(mktemp -d)"
+            | Service | Image |
+            |---|---|
+            | vitals-publisher | `ghcr.io/${{ github.repository_owner }}/medtech-vitals-publisher:${{ needs.validate-components.outputs.vitals_publisher_version }}` |
+            | edge-analytics | `ghcr.io/${{ github.repository_owner }}/medtech-edge-analytics:${{ needs.validate-components.outputs.edge_analytics_version }}` |
+            | clinician-ui | `ghcr.io/${{ github.repository_owner }}/medtech-clinician-ui:${{ needs.validate-components.outputs.clinician_ui_version }}` |
 
-          feat_file="$sections_dir/feat.txt"
-          fix_file="$sections_dir/fix.txt"
-          maintenance_file="$sections_dir/maintenance.txt"
-          docs_file="$sections_dir/docs.txt"
-          test_file="$sections_dir/test.txt"
-          other_file="$sections_dir/other.txt"
-
-          touch "$feat_file" "$fix_file" "$maintenance_file" "$docs_file" "$test_file" "$other_file"
-
-          if [[ "$has_tag" == "true" ]]; then
-            commit_lines="$(git log "$last_tag"..HEAD --pretty=format:'- %s (%h)')"
-          else
-            commit_lines="$(git log --pretty=format:'- %s (%h)')"
-          fi
-
-          if [[ -z "$commit_lines" ]]; then
-            echo "No commits found since the last release. Refusing to create an empty release." >&2
-            exit 1
-          fi
-
-          while IFS= read -r line; do
-            [[ -z "$line" ]] && continue
-
-            case "$line" in
-              "- feat:"*)
-                printf -- '%s\n' "$line" >> "$feat_file"
-                ;;
-              "- fix:"*)
-                printf -- '%s\n' "$line" >> "$fix_file"
-                ;;
-              "- chore:"*|"- ci:"*|"- build:"*)
-                printf -- '%s\n' "$line" >> "$maintenance_file"
-                ;;
-              "- docs:"*)
-                printf -- '%s\n' "$line" >> "$docs_file"
-                ;;
-              "- test:"*)
-                printf -- '%s\n' "$line" >> "$test_file"
-                ;;
-              *)
-                printf -- '%s\n' "$line" >> "$other_file"
-                ;;
-            esac
-          done <<< "$commit_lines"
-
-          append_section() {
-            local title="$1"
-            local file_path="$2"
-
-            if [[ -s "$file_path" ]]; then
-              {
-                printf -- '### %s\n\n' "$title"
-                cat "$file_path"
-                printf -- '\n'
-              } >> "$changelog_file"
-            fi
-          }
-
-          printf -- "## What's Changed in %s (%s)\n\n" "$new_version" "$(date -u +%F)" > "$changelog_file"
-
-          # ── Component bill-of-materials (top of release notes) ────────────
-          # Backticks in the single-quoted printf formats are Markdown code spans.
-          # shellcheck disable=SC2016
-          {
-            printf -- '## 📦 Component Versions\n\n'
-            printf -- '| Service | GHCR Image |\n'
-            printf -- '|---------|------------|\n'
-            printf -- '| **vitals-publisher** | `ghcr.io/%s/medtech-vitals-publisher:%s` |\n' "$OWNER" "$VP_VER"
-            printf -- '| **edge-analytics**   | `ghcr.io/%s/medtech-edge-analytics:%s` |\n'   "$OWNER" "$EA_VER"
-            printf -- '| **clinician-ui**     | `ghcr.io/%s/medtech-clinician-ui:%s` |\n'     "$OWNER" "$CU_VER"
-            printf -- '\n> Pull and run: `docker compose pull && docker compose up`\n\n'
-            printf -- '> Alarms are visual only, with no sound. Educational demo, not for clinical use.\n\n'
-            printf -- '---\n\n'
-          } >> "$changelog_file"
-
-          append_section "🚀 New Features" "$feat_file"
-          append_section "🐛 Bug Fixes" "$fix_file"
-          append_section "🔧 Maintenance" "$maintenance_file"
-          append_section "📝 Documentation" "$docs_file"
-          append_section "🧪 Tests" "$test_file"
-          append_section "📦 Other Changes" "$other_file"
-
-          echo "changelog_file=$changelog_file" >> "$GITHUB_OUTPUT"
+            Pull and run: `docker compose pull && docker compose up`
 
       - name: Append submodule snapshot
         shell: bash
         env:
           PREVIOUS_TAG: ${{ steps.version.outputs.last_tag }}
           PREVIOUS_TAG_EXISTS: ${{ steps.version.outputs.has_tag }}
-          NOTES_FILE: ${{ steps.changelog.outputs.changelog_file }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
 
@@ -342,8 +254,7 @@ jobs:
           changelog_file="${NOTES_FILE}"
 
           {
-            printf -- '\n---\n\n'
-            printf -- '## 🧩 Submodule Snapshot\n\n'
+            printf -- '\n### Submodule snapshot\n\n'
             printf -- '_Pinned component versions bundled in this platform release._\n\n'
           } >> "$changelog_file"
 
@@ -381,7 +292,7 @@ jobs:
 
             # ── Markdown table ─────────────────────────────────────────────────
             {
-              printf -- '### `%s`\n\n' "$submodule_name"
+              printf -- '#### `%s`\n\n' "$submodule_name"
               printf -- '| | |\n'
               printf -- '|---|---|\n'
               printf -- '| **Repo** | %s |\n'           "$submodule_url"
@@ -406,15 +317,15 @@ jobs:
             # ── Commit delta ───────────────────────────────────────────────────
             if [[ -n "$prev_sha" && "$prev_sha" != "$curr_sha" ]]; then
               sub_commits="$(cd "$submodule_path" && \
-                git log "${prev_sha}..${curr_sha}" \
+                git log --no-merges "${prev_sha}..${curr_sha}" \
                   --pretty=format:'- %s (%h)' 2>/dev/null || true)"
 
               if [[ -n "$sub_commits" ]]; then
                 commit_count="$(cd "$submodule_path" && \
-                  git rev-list --count "${prev_sha}..${curr_sha}" 2>/dev/null || \
+                  git rev-list --no-merges --count "${prev_sha}..${curr_sha}" 2>/dev/null || \
                   printf -- '%s\n' "$sub_commits" | wc -l)"
                 {
-                  printf -- '<details><summary>📋 %s commit(s)  `%s` → `%s`</summary>\n\n' \
+                  printf -- '<details><summary>%s commit(s)  `%s` → `%s`</summary>\n\n' \
                     "$commit_count" "$prev_sha_short" "$curr_sha_short"
                   printf -- '%s\n\n' "$sub_commits"
                   printf -- '</details>\n\n'
@@ -430,7 +341,7 @@ jobs:
                 git log "$curr_sha" --pretty=format:'- %s (%h)' -10 2>/dev/null || true)"
               if [[ -n "$recent_commits" ]]; then
                 {
-                  printf -- '<details><summary>📋 Recent commits (up to 10)</summary>\n\n'
+                  printf -- '<details><summary>Recent commits (up to 10)</summary>\n\n'
                   printf -- '%s\n\n' "$recent_commits"
                   printf -- '</details>\n\n'
                 } >> "$changelog_file"
@@ -441,11 +352,11 @@ jobs:
 
           done < <(git config --file .gitmodules --get-regexp 'submodule\..*\.path')
 
-      - name: Upload the changelog
+      - name: Upload the release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-changelog
-          path: ${{ steps.changelog.outputs.changelog_file }}
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
           retention-days: 30
           if-no-files-found: error
 
@@ -588,10 +499,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download the changelog
+      - name: Download the release notes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-changelog
+          name: release-notes
           path: ${{ runner.temp }}
 
       - name: Download the SBOM
@@ -619,7 +530,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.plan.outputs.new_version }}
-          NOTES_FILE: ${{ runner.temp }}/changelog.md
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
           SBOM_FILE: ${{ runner.temp }}/medtech-platform-${{ needs.plan.outputs.new_version }}.spdx.json
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
