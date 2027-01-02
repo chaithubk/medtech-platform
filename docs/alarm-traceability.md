@@ -11,7 +11,7 @@ Checked on 2026-12-27 against edge-analytics v2.12.0, clinician-ui v3.8.0, telem
 | ALM-001 | One or two bad samples raise no sepsis alarm | edge `tests/test_patient_window.py`: `test_median_sample_ignores_up_to_two_bad_samples`<br>platform: *One bad sample raises no alarm* | Yes |
 | ALM-002 | Slow sepsis raises the risk alarm within 18 samples (3 minutes at one sample every 10 s) | platform: *Slow sepsis raises the risk alarm within 3 minutes* | Yes, see note |
 | ALM-003 | Each limit alarm raises and clears exactly at its configured values | edge `tests/test_alarm_engine.py`: `test_rule_raises_and_clears_exactly_at_its_limits`, `test_single_spike_raises_nothing` | Yes |
-| ALM-004 | Limit alarms still raise while the model is unavailable | edge `tests/test_main_loop.py`: `test_limit_alarms_work_without_a_model` | Yes |
+| ALM-004 | Limit alarms still raise while the risk output is unavailable: no model, no prediction schemas, no inference runtime, or scoring fails | edge `tests/test_main_loop.py`: `test_limit_alarms_work_without_a_model`, `test_scorer_crash_keeps_limit_alarms`, `test_missing_prediction_schemas_keep_limit_alarms`, `test_inference_import_failure_keeps_limit_alarms`, `test_model_load_exception_keeps_limit_alarms` (edge `main`, not yet released) | Yes, see gap 4 |
 | ALM-005 | An alarm latches until acknowledged, and an acknowledged one ends when its condition clears | edge `tests/test_alarm_engine.py`: `test_unacknowledged_alarm_latches_until_acknowledged`, `test_acknowledged_alarm_stays_until_the_condition_clears`, `test_condition_returning_reopens_a_latched_alarm_but_not_an_ended_one`, `test_technical_alarm_does_not_latch` | Yes |
 | ALM-006 | A patient change never moves an alarm to the new patient | edge `tests/test_alarm_engine.py`: `test_patient_change_never_moves_an_alarm` | Yes |
 | ALM-007 | Unacknowledged alarms survive an edge restart | platform: *An alarm survives an edge crash*<br>device-os `device_scenarios.py`: `alarms` | Yes |
@@ -24,7 +24,7 @@ Checked on 2026-12-27 against edge-analytics v2.12.0, clinician-ui v3.8.0, telem
 | ALM-014 | An alarm is on screen within 1 s of the sample that raises it | platform: the step *a patient with a low oxygen alarm* | Yes |
 | ALM-015 | Every alarm event the cloud receives is stored once and cannot be edited, and a gap in the sequence is reported | cloud `tests/integration/test_storage_schema.py`: `test_alarm_events_are_stored_once_and_listed_in_device_order`, `test_alarm_history_cannot_be_changed`<br>platform: *A database outage loses no alarm* | Partly, see gap 2 |
 | ALM-016 | Losing the cloud does not delay or change a bedside alarm | device-os `cloud_flow.py`: `outage` | Partly, see gap 3 |
-| ALM-017 | No other service account can write an alarm topic | device-os `scripts/test-broker-acl.sh` | Yes |
+| ALM-017 | No other service account can write an alarm topic | device-os `scripts/test-broker-acl.sh`<br>platform: *The broker enforces the device's access rules* | Yes |
 | ALM-018 | A hung UI is restarted by its watchdog | ui `tests/test_watchdog.py`: `test_a_hung_dashboard_stops_the_ping`<br>device-os `device_scenarios.py`: `ui_hang` | Yes |
 | ALM-019 | A stopped heart or stopped breathing raises HIGH alarms on the second sample | platform: *A stopped heart raises HIGH alarms*<br>edge `tests/test_main_loop.py`: `test_a_stopped_heart_raises_high_alarms_and_no_risk_score`<br>contract `tests/test_vitals_limits.py`: `test_a_cardiac_arrest_is_a_valid_message` | Yes |
 | ALM-020 | An impossible reading raises a technical alarm and no patient alarm | platform: *A broken sensor is not mistaken for a stopped heart* | Yes |
@@ -57,5 +57,6 @@ The first design expected the alarm by the 4th to 6th sample. Model v4 did that,
 1. **ALM-012:** colours and flash rates are set in `clinician_ui/static/style.css` and no test reads them.
 2. **ALM-015:** the cloud keeps the sequence numbers but does not report a gap. Someone has to look for it.
 3. **ALM-016:** the test stops the cloud broker and checks that readings keep reaching the bedside. It raises no alarm during the outage. Alarms do not pass through the cloud, so none is expected to be affected.
+4. **ALM-004:** the tests run in edge's unit tests. No platform or device scenario stops inference alone on a running stack, and a native crash or hang in LiteRT still stops the alarms (edge `docs/adr/ADR-004-alarms-independent-of-risk-path.md`).
 
 There is no alarm sound. It is left out until there is target hardware to design it for.

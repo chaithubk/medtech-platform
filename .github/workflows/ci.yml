@@ -308,8 +308,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_runtime_drift.py
 
-  # The Compose broker runs the device's mosquitto.conf and ACL (docker-compose.yml
-  # configs). Fails when they drift from the latest device-os release.
+  # Both Compose stacks run the device's mosquitto.conf and ACL (the configs in
+  # docker-compose.yml and tests/scenarios/docker-compose.yml). Fails when they drift
+  # from the latest device-os release.
   broker-parity:
     name: Broker parity
     runs-on: ubuntu-24.04

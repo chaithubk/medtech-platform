@@ -2,48 +2,114 @@
 # and from the cloud versions in run.sh, so nothing has to be released first.
 # Run it with tests/scenarios/run.sh.
 #
-# The broker is a separate service (the publisher image bundles its own) so a test
-# can start it late or stop it. Unlike the shipped stack in docker-compose.yml, it has no
-# accounts or ACL: the previous cloud API in the upgrade scenario cannot sign in. The test is the only writer of medtech/vitals/latest,
-# except while it runs the real publisher (profile "publisher") and sends nothing itself.
+# The broker runs the device's mosquitto.conf and ACL, as in docker-compose.yml, and is a
+# separate service so a test can start it late or stop it. Each service signs in with its
+# own account. The test writes medtech/vitals/latest as vitals-publisher and reads as
+# clinician-ui, except while it runs the real publisher (profile "publisher") and sends
+# nothing itself.
+#
+# The cloud APIs do not reach the device broker directly. cloud-broker forwards the topics
+# that the cloud-bridge account may read, signed in as cloud-bridge, as
+# medtech-cloud-bridge does on the device. The previous cloud API has no broker login, so
+# the cloud side stays without accounts.
 name: medtech-scenarios
 
 services:
+  broker-provision:
+    image: eclipse-mosquitto:2.0.20
+    command: ["sh", "/mqtt-provision"]
+    configs:
+      - source: medtech-acl
+        target: /etc/mosquitto/medtech.acl
+      - source: mqtt-provision
+        target: /mqtt-provision
+    volumes:
+      - mqtt:/var/lib/medtech/mqtt
+    network_mode: none
+
   broker:
     image: eclipse-mosquitto:2.0.20
-    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    configs:
+      - source: mosquitto-conf
+        target: /mosquitto/config/mosquitto.conf
+    volumes:
+      - mqtt:/var/lib/medtech/mqtt
     ports: ["127.0.0.1:${SCENARIO_MQTT_PORT:-21883}:1883"]
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
+
+  # The cloud's side of medtech-cloud-bridge: anonymous for the cloud APIs, signed in to
+  # the device broker as cloud-bridge. It keeps retrying while the device broker is down.
+  cloud-broker:
+    image: eclipse-mosquitto:2.0.20
+    command:
+      - sh
+      - -c
+      - |
+        cp /cloud-bridge.conf /tmp/mosquitto.conf
+        printf 'remote_password %s\n' "$$(cat /var/lib/medtech/mqtt/cloud-bridge.pw)" >> /tmp/mosquitto.conf
+        exec mosquitto -c /tmp/mosquitto.conf
+    configs:
+      - source: cloud-bridge-conf
+        target: /cloud-bridge.conf
+    volumes:
+      - mqtt:/var/lib/medtech/mqtt:ro
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
 
   # Started by a test, which picks the scenario and the patient.
   publisher:
     image: medtech-scenarios-publisher
     build: ../../medtech-vitals-publisher
     profiles: [publisher]
-    entrypoint: ["python", "-m", "src"]  # without the bundled broker
+    entrypoint: ["python", "-m", "src"]  # an image that still bundles a broker runs without it
     environment:
       MQTT_BROKER: broker
+      MQTT_USERNAME: vitals-publisher
+      MQTT_PASSWORD_FILE: /run/medtech/mqtt/vitals-publisher.pw
       PUBLISH_INTERVAL_S: "1"
       SCENARIO: ${PUBLISHER_SCENARIO:-healthy}
       PATIENT_ID: ${PUBLISHER_PATIENT:-publisher}
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
 
   edge:
     image: medtech-scenarios-edge
     build: ../../medtech-edge-analytics
     environment:
       MQTT_BROKER: broker
+      MQTT_USERNAME: edge-analytics
+      MQTT_PASSWORD_FILE: /run/medtech/mqtt/edge-analytics.pw
       MODEL_PATH: /app/models/sepsis_model.tflite
       VITAL_INTERVAL_S: "1"
       LOGLEVEL: INFO
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
 
   ui:
     image: medtech-scenarios-ui
     build: ../../medtech-clinician-ui
     environment:
       MQTT_BROKER: broker
+      MQTT_USERNAME: clinician-ui
+      MQTT_PASSWORD_FILE: /run/medtech/mqtt/clinician-ui.pw
       UI_HTTP_BIND: 0.0.0.0
       DATA_STALE_TIMEOUT_MS: "5000"
       UI_USERS_FILE: /tmp/users.json
+    volumes:
+      - mqtt:/run/medtech/mqtt:ro
     ports: ["127.0.0.1:${SCENARIO_UI_PORT:-28080}:8080"]
+    depends_on:
+      broker-provision:
+        condition: service_completed_successfully
 
   # Created by the previous release's init.sql, so the new API has a real upgrade to do.
   # That script fails on its last statement; the restart then starts the database it left.
@@ -63,7 +129,7 @@ services:
       context: ${CLOUD_PREV_DIR:?run tests/scenarios/run.sh}
       dockerfile: Dockerfile.api
     environment: &cloud-env
-      MQTT_BROKER: broker
+      MQTT_BROKER: cloud-broker
       POSTGRES_HOST: postgres
       POSTGRES_USER: medtech
       POSTGRES_PASSWORD: medtech123
@@ -71,6 +137,7 @@ services:
       # InfluxDB is optional for the API and not under test: refuse at once.
       INFLUXDB_URL: http://127.0.0.1:9
     ports: ["127.0.0.1:${SCENARIO_CLOUD_PREV_PORT:-28001}:8000"]
+    depends_on: [cloud-broker]
 
   cloud:
     image: medtech-scenarios-cloud
@@ -79,3 +146,111 @@ services:
       dockerfile: Dockerfile.api
     environment: *cloud-env
     ports: ["127.0.0.1:${SCENARIO_CLOUD_PORT:-28000}:8000"]
+    depends_on: [cloud-broker]
+
+volumes:
+  mqtt:
+
+configs:
+  # Same three configs as docker-compose.yml. scripts/check_broker_parity.py compares both
+  # files with the latest device-os release.
+  mosquitto-conf:
+    content: |
+      # MedTech broker configuration. Replaces the stock /etc/mosquitto/mosquitto.conf,
+      # which is what mosquitto.service loads (-c /etc/mosquitto/mosquitto.conf).
+      #
+      # Device-only broker: the MedTech services reach it over loopback (MQTT_BROKER=
+      # localhost; clients fall back to 127.0.0.1 if ::1 is tried first) and nothing
+      # off the device can connect. tests/e2e/qemu_smoke.py (--broker device-only)
+      # checks this.
+      #
+      # Each service has its own account and the ACL enforces the single-writer rule
+      # (recipes-support/mosquitto/files/medtech.acl). Accounts are created on first
+      # boot by medtech-mqtt-provision; both files below are generated there.
+
+      listener 1883
+      allow_anonymous false
+      password_file /var/lib/medtech/mqtt/passwd
+      acl_file /var/lib/medtech/mqtt/acl
+
+      # Topics carry the latest reading only; nothing needs to survive a restart.
+      persistence false
+
+      log_dest stdout
+      log_type error
+      log_type warning
+      log_type notice
+      log_type information
+
+  medtech-acl:
+    content: |
+      # MedTech broker ACL: one account per service, single writer per topic.
+      # Provisioned by medtech-mqtt-provision (one random password per user, per device).
+      # Topic rules are matched per user; anything not listed is denied.
+
+      user vitals-publisher
+      topic write medtech/vitals/#
+
+      user edge-analytics
+      topic read medtech/vitals/latest
+      topic write medtech/predictions/#
+      # Edge also reads its own retained alarm state, to restore it after a restart.
+      topic readwrite medtech/alarms/state
+      topic write medtech/alarms/events
+      topic read medtech/alarms/ack
+
+      user clinician-ui
+      topic read medtech/#
+      topic write medtech/alarms/ack
+
+      # medtech-cloud-bridge.service: sends these topics to the cloud, writes nothing.
+      user cloud-bridge
+      topic read medtech/vitals/latest
+      topic read medtech/predictions/sepsis
+      topic read medtech/alarms/events
+
+  mqtt-provision:
+    content: |
+      set -eu
+      DIR=/var/lib/medtech/mqtt
+      ACL=/etc/mosquitto/medtech.acl
+      users="$$(sed -n 's/^user[[:space:]]\{1,\}//p' "$$ACL")"
+      [ -n "$$users" ] || { echo "no users in $$ACL" >&2; exit 1; }
+      done_all=1
+      for u in $$users; do [ -s "$$DIR/$$u.pw" ] || done_all=0; done
+      if [ "$$done_all" = 1 ] && [ -s "$$DIR/passwd" ] && cmp -s "$$ACL" "$$DIR/acl"; then
+        exit 0
+      fi
+      umask 077
+      : > "$$DIR/passwd.new"
+      for u in $$users; do
+        pw="$$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)"
+        mosquitto_passwd -b -c "$$DIR/passwd.one" "$$u" "$$pw"
+        cat "$$DIR/passwd.one" >> "$$DIR/passwd.new"
+        printf '%s\n' "$$pw" > "$$DIR/$$u.pw"
+      done
+      mv "$$DIR/passwd.new" "$$DIR/passwd"
+      cp "$$ACL" "$$DIR/acl"
+      chown mosquitto:mosquitto "$$DIR/passwd" "$$DIR/acl"
+      chmod 0755 "$$DIR"
+      # Readable by every service user: clinician-ui runs as nobody.
+      chmod 0444 "$$DIR"/*.pw
+      echo "provisioned: $$users"
+
+  # Bridge to the device broker with the topics the cloud-bridge account may read.
+  # remote_password is appended at start, from the provisioned account.
+  cloud-bridge-conf:
+    content: |
+      listener 1883
+      allow_anonymous true
+      persistence false
+      log_dest stdout
+
+      connection device
+      address broker:1883
+      remote_clientid cloud-bridge
+      remote_username cloud-bridge
+      restart_timeout 1 5
+      topic medtech/vitals/latest in 1
+      topic medtech/predictions/sepsis in 1
+      topic medtech/alarms/events in 1

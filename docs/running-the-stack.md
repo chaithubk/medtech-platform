@@ -82,6 +82,7 @@ docker run --rm -it \
 
 ```bash
 # Follow each runtime container directly
+docker logs -f mqtt-broker
 docker logs -f vitals-publisher
 docker logs -f edge-analytics
 docker logs -f clinician-ui
@@ -156,6 +157,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 docker compose logs -f
 
 # Individual service
+docker compose logs -f broker
 docker compose logs -f vitals-publisher
 docker compose logs -f edge-analytics
 docker compose logs -f clinician-ui

@@ -56,8 +56,28 @@ grouped bump PR must move all services together. This job is separate from
 `scripts/check_runtime_drift.py` (CI job `Runtime drift`, part of `CI Status`) reads the
 Python and numpy versions from the SPDX SBOM of each `# cd-managed` image release and from
 the qemuarm64 SBOM of the latest device-os release, verified against its `SHA256SUMS`.
-Python must match at MAJOR.MINOR and numpy at MAJOR. Any other pair fails unless
-`runtime-drift.toml` allows exactly that pair for that service and names an open device-os
-issue; when the issue closes, the drift fails again. An image bump that opens a new gap
-therefore fails its PR, and the nightly run fails if the device release moves. The check
-reports entries that no longer match any image, so they can be deleted.
+Python must match at MAJOR.MINOR and numpy at MAJOR, because Python changes its C API every
+minor release and numpy its ABI at a major one.
+
+Any other pair fails unless `runtime-drift.toml`, at the repository root, has an entry for
+exactly that package, device version, image version and service. Each entry names an open
+device-os issue and gives the reason. An image bump that opens a new gap therefore fails its
+own PR, and the nightly run fails if a device release changes Python or numpy.
+
+When it fails:
+
+- **`not allowed in runtime-drift.toml`:** the image or the device moved. Align them, or add
+  an entry that names the device-os issue that will close the gap.
+- **`which is closed`:** the issue that allowed the gap is closed, but the gap is still there.
+  Reopen the issue or align the runtimes; do not point the entry at another issue to pass.
+- **`matches no image now`** (a note, not a failure): delete the entry once no image is
+  expected to need it.
+
+## Broker parity check
+
+`scripts/check_broker_parity.py` (CI job `Broker parity`, part of `CI Status`) compares the
+broker configs in `docker-compose.yml` and `tests/scenarios/docker-compose.yml` with the
+files of the latest device-os release (`recipes-support/mosquitto/files`). `medtech.acl`
+must be identical. `mosquitto.conf` may differ in two lines only: `listener 1883`, because
+the services are other containers, and `log_dest stdout`. When a device release changes
+either file, copy the change into both Compose files.

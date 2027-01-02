@@ -5,8 +5,9 @@ Moved from the root README. Monitoring with MQTT Explorer, updating submodules, 
 ## Testing with MQTT Explorer
 
 The broker runs the device's `mosquitto.conf` and ACL, so there is no anonymous access.
-The `clinician-ui` account reads `medtech/#` and writes only alarm acknowledgements.
-Each stack gets new random passwords; read this one with:
+The `clinician-ui` account reads `medtech/#` and writes only alarm acknowledgements, so it
+is the one to watch with. Passwords are random and made once per `mqtt` volume; read this
+stack's with:
 
 ```bash
 docker exec mqtt-broker cat /var/lib/medtech/mqtt/clinician-ui.pw
@@ -55,7 +56,7 @@ medtech-platform/
 
 ## Docker Compose Files Explained
 
-The platform uses two Docker Compose files for different scenarios:
+The platform uses three Docker Compose files:
 
 - **docker-compose.yml**
   - **Purpose:** Main manifest for production, CI, and integration testing.
@@ -67,6 +68,10 @@ The platform uses two Docker Compose files for different scenarios:
       docker compose up
       ```
     - No local build or source code is required.
+  - **Broker:** `broker-provision` creates one account per user in the device ACL, then
+    `broker` (`mqtt-broker`) runs the device's `mosquitto.conf` and `medtech.acl`, kept in
+    step by the `Broker parity` CI job ([auto-bump.md](auto-bump.md#broker-parity-check)).
+    Each service signs in with its own account from the read-only `mqtt` volume.
 
 - **docker-compose.build.yml**
   - **Purpose:** Local development override for building images from source.
@@ -77,6 +82,14 @@ The platform uses two Docker Compose files for different scenarios:
       docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
       ```
     - Useful for development and testing changes before publishing images.
+
+- **tests/scenarios/docker-compose.yml**
+  - **Purpose:** The fault scenarios (`tests/scenarios/run.sh`), built from the submodules
+    and from two cloud versions.
+  - **Behavior:** The same broker as `docker-compose.yml`, on port 21883, so a test can start
+    it late, restart it or write bad vitals as `vitals-publisher`. The cloud APIs read from
+    `cloud-broker`, which bridges in the topics that the `cloud-bridge` account may read,
+    as `medtech-cloud-bridge` does on the device.
 
 > **Note:**
 > - `docker-compose.yml` is always used as the base file.
