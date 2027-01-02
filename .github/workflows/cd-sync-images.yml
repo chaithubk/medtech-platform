@@ -37,9 +37,14 @@ on:
 permissions:
   contents: read
 
-# One sync at a time: both jobs push cd/bump-* branches and open PRs.
+# One sync at a time: both jobs push cd/bump-* branches and open PRs. Every other closed
+# PR starts a run that skips both jobs; it gets its own group, because a new run in a
+# group cancels the one already waiting there.
 concurrency:
-  group: cd-sync-images
+  group: >-
+    cd-sync-images${{ github.event_name == 'pull_request'
+    && !(github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'cd/bump-'))
+    && format('-ignored-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:
