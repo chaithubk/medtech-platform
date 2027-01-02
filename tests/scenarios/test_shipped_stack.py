@@ -13,6 +13,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from contract import contract_errors, fetch_all
 from harness import (
+    ALARM_EVENTS,
     ALARM_STATE,
     MQTT_PORT,
     PREDICTIONS,
@@ -44,6 +45,11 @@ FORBIDDEN_WRITES = [
     ("cloud-bridge", VITALS),
     ("vitals-publisher", PREDICTIONS),
     ("clinician-ui", PREDICTIONS),
+    # Only edge writes alarms (ALM-017); the UI may write acknowledgements and nothing else.
+    ("vitals-publisher", ALARM_STATE),
+    ("clinician-ui", ALARM_STATE),
+    ("clinician-ui", ALARM_EVENTS),
+    ("cloud-bridge", ALARM_EVENTS),
 ]
 
 
