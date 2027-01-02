@@ -111,7 +111,7 @@ docker run -d --name medtech-platform \
 
 | Port | Service |
 |------|---------|
-| `1883` | MQTT broker (vitals-publisher) |
+| `1883` | MQTT broker (`mqtt-broker`), on localhost only |
 | `8080` | Clinician dashboard (clinician-ui) |
 
 #### Acknowledge alarms

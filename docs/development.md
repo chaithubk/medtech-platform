@@ -4,10 +4,20 @@ Moved from the root README. Monitoring with MQTT Explorer, updating submodules, 
 
 ## Testing with MQTT Explorer
 
+The broker runs the device's `mosquitto.conf` and ACL, so there is no anonymous access.
+The `clinician-ui` account reads `medtech/#` and writes only alarm acknowledgements.
+Each stack gets new random passwords; read this one with:
+
+```bash
+docker exec mqtt-broker cat /var/lib/medtech/mqtt/clinician-ui.pw
+```
+
 1. Install: https://mqtt-explorer.com/
-2. Connect to: localhost:1883
+2. Connect to: localhost:1883, user `clinician-ui`, the password above
 3. Subscribe to: medtech/#
 4. See real-time data flow
+
+`docker compose down --volumes` deletes the accounts; the next `up` creates new ones.
 
 ## Updating Submodules
 
